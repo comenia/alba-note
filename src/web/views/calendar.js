@@ -18,7 +18,7 @@ function dayCell(date) {
 }
 
 export function timeText(s) {
-  return `${s.start}~${s.end}${s.breakMin ? `, 휴게 ${s.breakMin}분` : ''}`;
+  return `${s.start}~${s.end}`;
 }
 
 function requestCard(shift) {

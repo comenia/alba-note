@@ -183,21 +183,16 @@ function shiftSpan(shift) {
   return { start, end, gross: end - start };
 }
 
+// 출근부터 퇴근까지 전부 근무시간으로 본다
 function shiftNet(shift) {
-  return Math.max(0, shiftSpan(shift).gross - (shift.breakMin || 0));
+  return shiftSpan(shift).gross;
 }
 
-// 22:00~06:00과 겹치는 분. 휴게가 언제였는지는 모르므로 야간에서 빼지 않는다(실근무 시간까지만 인정)
+// 22:00~06:00과 겹치는 분
 function shiftNight(shift) {
   const { start, end } = shiftSpan(shift);
   const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
-  const night = overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
-  return Math.min(night, shiftNet(shift));
-}
-
-// 법정 최소 휴게시간: 4시간 이상 30분, 8시간 이상 60분
-function legalBreak(netMin) {
-  return netMin >= 480 ? 60 : netMin >= 240 ? 30 : 0;
+  return overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
 }
 
 function shiftsOverlap(a, b, dayGap) {
@@ -417,7 +412,7 @@ const TABLES = {
   members: { id: 'text', storeId: 'text', role: 'text', name: 'text', email: 'text', phone: 'text', birth: 'text', bank: 'text', status: 'text', wages: 'json', weeklyMin: 'number', deduction: 'text', createdAt: 'text' },
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
-  shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', breakMin: 'number', memo: 'text', createdBy: 'text', change: 'json' },
+  shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', memo: 'text', createdBy: 'text', change: 'json' },
   weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
   adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
@@ -490,9 +485,8 @@ function cleanProfile(p) {
 function cleanShift(p) {
   need(isTime(String(p.start)) && isTime(String(p.end)), '시작과 끝 시각을 입력해 주세요.');
   need(p.start !== p.end, '시작과 끝 시각이 같습니다.');
-  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, breakMin: cleanInt(p.breakMin || 0, 0, 600, '휴게시간을 확인해 주세요.'), memo: cleanText(p.memo) };
+  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, memo: cleanText(p.memo) };
   need(shiftSpan(shift).gross <= 960, '한 번에 16시간까지만 입력할 수 있습니다.');
-  need(shiftNet(shift) > 0, '휴게시간이 근무시간보다 깁니다.');
   return shift;
 }
 
@@ -771,9 +765,9 @@ function answerChange(ctx, me, p) {
   need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
   if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
   if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
-  const { date, start, end, breakMin, memo } = shift.change;
+  const { date, start, end, memo } = shift.change;
   needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
-  ctx.store.update('shifts', shift.id, { date, start, end, breakMin, memo, change: null });
+  ctx.store.update('shifts', shift.id, { date, start, end, memo, change: null });
 }
 
 function cancelChange(ctx, me, p) {
@@ -975,9 +969,9 @@ function handleRequest(ctx, request) {
 
 
 const PEOPLE = [
-  { id: 'w1', name: '김민지', email: 'minji@example.com', wage: 10320, days: [1, 3, 5], start: '09:00', end: '14:07', breakMin: 30, weeklyMin: 0 },
-  { id: 'w2', name: '이서준', email: 'seojun@example.com', wage: 10500, days: [1, 2, 4, 5], start: '14:00', end: '19:35', breakMin: 30, weeklyMin: 1200 },
-  { id: 'w3', name: '박하은', email: 'haeun@example.com', wage: 10320, days: [6, 0], start: '10:00', end: '18:42', breakMin: 60, weeklyMin: 0 },
+  { id: 'w1', name: '김민지', email: 'minji@example.com', wage: 10320, days: [1, 3, 5], start: '09:00', end: '14:07', weeklyMin: 0 },
+  { id: 'w2', name: '이서준', email: 'seojun@example.com', wage: 10500, days: [1, 2, 4, 5], start: '14:00', end: '19:35', weeklyMin: 1200 },
+  { id: 'w3', name: '박하은', email: 'haeun@example.com', wage: 10320, days: [6, 0], start: '10:00', end: '18:42', weeklyMin: 0 },
 ];
 
 function demoRows(today) {
@@ -985,9 +979,9 @@ function demoRows(today) {
   const members = [{ id: 'boss', role: 'owner', name: '사장님', email: 'boss@example.com', status: 'active', wages: [], weeklyMin: 0, deduction: 'none' },
     ...PEOPLE.map((p) => ({ id: p.id, role: 'worker', name: p.name, email: p.email, phone: '010-555-0100', birth: '2004-05-06', bank: '', status: 'active', wages: [{ from: '2026-01-01', wage: p.wage }], weeklyMin: p.weeklyMin, deduction: 'none' }))];
   const dates = [...monthDates(addMonths(month, -1)), ...monthDates(month)].filter((d) => d <= today);
-  const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, breakMin: p.breakMin, memo: '', createdBy: 'worker', change: null })));
+  const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, memo: '', createdBy: 'worker', change: null })));
   const last = (id) => shifts.filter((s) => s.memberId === id).pop();
-  const ask = (s, by, end) => { s.change = { kind: 'edit', date: s.date, start: s.start, end, breakMin: s.breakMin, memo: '마감 정리', by }; };
+  const ask = (s, by, end) => { s.change = { kind: 'edit', date: s.date, start: s.start, end, memo: '마감 정리', by }; };
   ask(last('w1'), 'worker', '14:40');
   return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts };
 }
@@ -1131,7 +1125,7 @@ function dayCell(date) {
 }
 
 function timeText(s) {
-  return `${s.start}~${s.end}${s.breakMin ? `, 휴게 ${s.breakMin}분` : ''}`;
+  return `${s.start}~${s.end}`;
 }
 
 function requestCard(shift) {
@@ -1401,15 +1395,14 @@ function onTimeLeft(input) {
 function recentTimes(memberId) {
   const seen = new Map();
   for (const s of app.data.shifts.filter((x) => x.memberId === memberId).sort((a, b) => (a.date > b.date ? -1 : 1))) if (!seen.has(timeText(s))) seen.set(timeText(s), s);
-  return [...seen.values()].slice(0, 3).map((s) => `<button type="button" data-do="useTime" data-start="${s.start}" data-end="${s.end}" data-break="${s.breakMin}">${timeText(s)}</button>`).join('');
+  return [...seen.values()].slice(0, 3).map((s) => `<button type="button" data-do="useTime" data-start="${s.start}" data-end="${s.end}">${timeText(s)}</button>`).join('');
 }
 
 function updateShiftHint() {
-  const s = { start: readTime($('#start').value), end: readTime($('#end').value), breakMin: Number($('#breakMin').value) || 0 };
+  const s = { start: readTime($('#start').value), end: readTime($('#end').value) };
   const out = $('#shift-sum');
   if (!s.start || !s.end || s.start === s.end) { out.textContent = '오전 9시 7분은 0907, 오후 2시 30분은 1430으로 누르세요.'; return; }
-  const net = shiftNet(s), need = legalBreak(net);
-  out.textContent = `근무 ${formatMinutes(net)}${s.end < s.start ? ' (다음 날 끝남)' : ''}${s.breakMin < need ? `. 이만큼 일하면 휴게 ${need}분이 필요합니다.` : ''}`;
+  out.textContent = `근무 ${formatMinutes(shiftNet(s))}${s.end < s.start ? ' (다음 날 끝남)' : ''}`;
 }
 function updateRecentTimes() {
   if ($('#memberId') && $('#recent')) $('#recent').innerHTML = recentTimes($('#memberId').value);
@@ -1420,14 +1413,12 @@ function openShiftForm(shift) {
   if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>먼저 알바생을 초대해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
   const memberId = shift?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
-  const s = shift || { date: app.day, start: '', end: '', breakMin: 0, memo: '' };
+  const s = shift || { date: app.day, start: '', end: '', memo: '' };
   const locked = shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required ${val(s.date)}`)}
     <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
     ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
-    ${field('breakMin', '휴게시간 (분)', `type="number" inputmode="numeric" min="0" max="600" ${val(s.breakMin)}`)}
-    <div class="quick">${[0, 30, 60].map((m) => `<button type="button" data-do="useBreak" data-min="${m}">${m ? `${m}분` : '없음'}</button>`).join('')}</div>
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
     <p id="shift-sum" class="sum" aria-live="polite"></p>
     ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? '수정 승인 요청' : '저장'}</button>
@@ -1477,8 +1468,7 @@ const ACTIONS = {
   },
   newShift: () => openShiftForm(null),
   editShift: (d) => openShiftForm(findShiftById(d.id)),
-  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); $('#breakMin').value = d.break; updateShiftHint(); },
-  useBreak: (d) => { $('#breakMin').value = d.min; updateShiftHint(); },
+  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); updateShiftHint(); },
   deleteShift: async (d) => {
     if (await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기') && await run(() => call('requestDelete', { id: d.id }), '삭제를 요청했습니다.')) closeSheet();
   },
@@ -1547,7 +1537,7 @@ const FORMS = {
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '메일로 확인 번호를 보냈습니다.'),
   shift: async (v, form) => {
-    const id = form.dataset.id, payload = { ...v, start: readTime(v.start), end: readTime(v.end), breakMin: Number(v.breakMin || 0), id };
+    const id = form.dataset.id, payload = { ...v, start: readTime(v.start), end: readTime(v.end), id };
     const done = await run(async () => {
       await call(id ? 'requestEdit' : 'addShift', payload);
       if (!id && v.date.startsWith(app.month)) app.day = v.date;
@@ -1602,7 +1592,7 @@ function listen() {
   });
   document.addEventListener('input', (e) => {
     if (e.target.matches('.time')) { e.target.setCustomValidity(''); onTimeTyped(e.target, e.inputType); }
-    if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
+    if (['start', 'end'].includes(e.target.id)) updateShiftHint(); });
 }
 
 // ── src/web/start-demo.js ──

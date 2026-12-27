@@ -39,8 +39,7 @@ export const ACTIONS = {
   },
   newShift: () => openShiftForm(null),
   editShift: (d) => openShiftForm(findShiftById(d.id)),
-  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); $('#breakMin').value = d.break; updateShiftHint(); },
-  useBreak: (d) => { $('#breakMin').value = d.min; updateShiftHint(); },
+  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); updateShiftHint(); },
   deleteShift: async (d) => {
     if (await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기') && await run(() => call('requestDelete', { id: d.id }), '삭제를 요청했습니다.')) closeSheet();
   },

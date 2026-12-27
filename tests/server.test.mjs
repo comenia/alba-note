@@ -24,7 +24,7 @@ function world() {
   };
   return { ctx, mails, raw, ok, fails, owner, open, signup, hire, terms, wait: (ms) => { time += ms; } };
 }
-const work = { date: '2026-12-08', start: '09:00', end: '14:07', breakMin: 30, memo: '' };
+const work = { date: '2026-12-08', start: '09:00', end: '14:07', memo: '' };
 
 test('초대 → 정보 입력 → 폰 자동 로그인', () => {
   const w = world(), a = w.hire('민지', 'minji@a.com');
@@ -108,7 +108,6 @@ test('겹침·잘못된 값 거부', () => {
   w.fails(/이미 입력/, 'addShift', { ...work, date: '2026-12-09', start: '01:59', end: '05:00' }, a.token);
   w.ok('addShift', { ...work, date: '2026-12-09', start: '02:00', end: '05:00' }, a.token);
   w.fails(/시각/, 'addShift', { ...work, start: '9시' }, a.token);
-  w.fails(/휴게/, 'addShift', { ...work, date: '2026-12-20', breakMin: 400 }, a.token);
   w.fails(/이미 등록/, 'inviteMember', { ...w.terms, name: 'x', email: 'minji@a.com' }, w.owner);
 });
 test('전체 발송: 한 명 실패해도 나머지는 간다', () => {
@@ -117,7 +116,7 @@ test('전체 발송: 한 명 실패해도 나머지는 간다', () => {
   const { results } = w.ok('sendPayslips', { month: '2026-12', memberIds: [b.id, a.id, c.id] }, w.owner);
   assert.deepEqual(results.map((r) => r.ok), [false, true, false]);
   const sent = w.mails.at(-1);
-  assert.equal(sent.replyTo, 'boss@naver.com'); assert.match(sent.html, /47,644원/);
+  assert.equal(sent.replyTo, 'boss@naver.com'); assert.match(sent.html, /52,804원/);
   assert.equal(w.ok('loadMonth', { month: '2026-12' }, a.token).payslips.length, 1);
 });
 test('시급 변경 이력과 퇴사 처리', () => {

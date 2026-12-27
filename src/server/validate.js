@@ -1,6 +1,6 @@
 // 들어온 값 검사. 문제가 있으면 사용자에게 보여 줄 문장으로 알린다.
 import { isDate, isTime, isMonth } from '../core/time.js';
-import { shiftNet, shiftSpan } from '../core/shift-time.js';
+import { shiftSpan } from '../core/shift-time.js';
 
 export class UserError extends Error {}
 export function need(ok, message) { if (!ok) throw new UserError(message); }
@@ -36,8 +36,7 @@ export function cleanProfile(p) {
 export function cleanShift(p) {
   need(isTime(String(p.start)) && isTime(String(p.end)), '시작과 끝 시각을 입력해 주세요.');
   need(p.start !== p.end, '시작과 끝 시각이 같습니다.');
-  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, breakMin: cleanInt(p.breakMin || 0, 0, 600, '휴게시간을 확인해 주세요.'), memo: cleanText(p.memo) };
+  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, memo: cleanText(p.memo) };
   need(shiftSpan(shift).gross <= 960, '한 번에 16시간까지만 입력할 수 있습니다.');
-  need(shiftNet(shift) > 0, '휴게시간이 근무시간보다 깁니다.');
   return shift;
 }

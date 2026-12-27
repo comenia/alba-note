@@ -31,5 +31,5 @@ export function listen() {
   });
   document.addEventListener('input', (e) => {
     if (e.target.matches('.time')) { e.target.setCustomValidity(''); onTimeTyped(e.target, e.inputType); }
-    if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
+    if (['start', 'end'].includes(e.target.id)) updateShiftHint(); });
 }

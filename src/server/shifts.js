@@ -64,9 +64,9 @@ export function answerChange(ctx, me, p) {
   need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
   if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
   if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
-  const { date, start, end, breakMin, memo } = shift.change;
+  const { date, start, end, memo } = shift.change;
   needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
-  ctx.store.update('shifts', shift.id, { date, start, end, breakMin, memo, change: null });
+  ctx.store.update('shifts', shift.id, { date, start, end, memo, change: null });
 }
 
 export function cancelChange(ctx, me, p) {

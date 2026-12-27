@@ -11,21 +11,16 @@ export function shiftSpan(shift) {
   return { start, end, gross: end - start };
 }
 
+// 출근부터 퇴근까지 전부 근무시간으로 본다
 export function shiftNet(shift) {
-  return Math.max(0, shiftSpan(shift).gross - (shift.breakMin || 0));
+  return shiftSpan(shift).gross;
 }
 
-// 22:00~06:00과 겹치는 분. 휴게가 언제였는지는 모르므로 야간에서 빼지 않는다(실근무 시간까지만 인정)
+// 22:00~06:00과 겹치는 분
 export function shiftNight(shift) {
   const { start, end } = shiftSpan(shift);
   const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
-  const night = overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
-  return Math.min(night, shiftNet(shift));
-}
-
-// 법정 최소 휴게시간: 4시간 이상 30분, 8시간 이상 60분
-export function legalBreak(netMin) {
-  return netMin >= 480 ? 60 : netMin >= 240 ? 30 : 0;
+  return overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
 }
 
 export function shiftsOverlap(a, b, dayGap) {

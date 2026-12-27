@@ -5,7 +5,7 @@ const TABLES = {
   members: { id: 'text', storeId: 'text', role: 'text', name: 'text', email: 'text', phone: 'text', birth: 'text', bank: 'text', status: 'text', wages: 'json', weeklyMin: 'number', deduction: 'text', createdAt: 'text' },
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
-  shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', breakMin: 'number', memo: 'text', createdBy: 'text', change: 'json' },
+  shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', memo: 'text', createdBy: 'text', change: 'json' },
   weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
   adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
@@ -124,21 +124,16 @@ function shiftSpan(shift) {
   return { start, end, gross: end - start };
 }
 
+// 출근부터 퇴근까지 전부 근무시간으로 본다
 function shiftNet(shift) {
-  return Math.max(0, shiftSpan(shift).gross - (shift.breakMin || 0));
+  return shiftSpan(shift).gross;
 }
 
-// 22:00~06:00과 겹치는 분. 휴게가 언제였는지는 모르므로 야간에서 빼지 않는다(실근무 시간까지만 인정)
+// 22:00~06:00과 겹치는 분
 function shiftNight(shift) {
   const { start, end } = shiftSpan(shift);
   const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
-  const night = overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
-  return Math.min(night, shiftNet(shift));
-}
-
-// 법정 최소 휴게시간: 4시간 이상 30분, 8시간 이상 60분
-function legalBreak(netMin) {
-  return netMin >= 480 ? 60 : netMin >= 240 ? 30 : 0;
+  return overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
 }
 
 function shiftsOverlap(a, b, dayGap) {
@@ -185,9 +180,8 @@ function cleanProfile(p) {
 function cleanShift(p) {
   need(isTime(String(p.start)) && isTime(String(p.end)), '시작과 끝 시각을 입력해 주세요.');
   need(p.start !== p.end, '시작과 끝 시각이 같습니다.');
-  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, breakMin: cleanInt(p.breakMin || 0, 0, 600, '휴게시간을 확인해 주세요.'), memo: cleanText(p.memo) };
+  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, memo: cleanText(p.memo) };
   need(shiftSpan(shift).gross <= 960, '한 번에 16시간까지만 입력할 수 있습니다.');
-  need(shiftNet(shift) > 0, '휴게시간이 근무시간보다 깁니다.');
   return shift;
 }
 
@@ -535,9 +529,9 @@ function answerChange(ctx, me, p) {
   need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
   if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
   if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
-  const { date, start, end, breakMin, memo } = shift.change;
+  const { date, start, end, memo } = shift.change;
   needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
-  ctx.store.update('shifts', shift.id, { date, start, end, breakMin, memo, change: null });
+  ctx.store.update('shifts', shift.id, { date, start, end, memo, change: null });
 }
 
 function cancelChange(ctx, me, p) {

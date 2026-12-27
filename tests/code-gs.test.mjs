@@ -36,9 +36,9 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   const { token } = post('connectDevice', { email: 'b@b.com', code: mails.at(-1).htmlBody.match(/>(\d{6})</)[1] });
   const invite = post('inviteMember', { name: '민지', email: 'm@m.com', wage: 10320, wageFrom: '2026-12-01', deduction: 'none' }, token);
   const worker = post('joinWithInvite', { code: invite.code, name: '민지', phone: '010-1' });
-  post('addShift', { date: '2026-12-08', start: '09:00', end: '10:01', breakMin: 0 }, worker.token);
+  post('addShift', { date: '2026-12-08', start: '09:00', end: '10:01' }, worker.token);
   const data = post('loadMonth', { month: '2026-12' }, token);
-  assert.equal(data.shifts[0].breakMin, 0); assert.equal(data.members[0].phone, '010-1');
+  assert.equal(data.shifts[0].end, '10:01'); assert.equal(data.members[0].phone, '010-1');
   assert.ok(post('sendPayslips', { month: '2026-12', memberIds: [data.members[0].id] }, token).results[0].ok);
   assert.equal(mails.at(-1).name, '매장'); assert.ok(mails.at(-1).htmlBody.includes('10,492원'));
 });

@@ -544,6 +544,55 @@ function select(id, label, options, value, hint = '') {
 }
 const val = (v) => `value="${esc(v)}"`;
 
+// ── src/web/swipe.js ──
+// 달마다 내용이 바뀌는 화면을 좌우로 밀면 달이 넘어간다
+
+
+
+const EDGE = 24; // 화면 끝에서 시작한 밀기는 아이폰의 뒤로 가기에 맡긴다
+const FAR = 50;
+const MONTH_TABS = ['calendar', 'settlement', 'people', 'pay'];
+
+// 화면을 만지는 중에 다시 그리면 밀기와 누르기가 끊기므로, 손을 뗀 뒤에 한다
+let touching = false, later = null;
+function whenHandsOff(work) {
+  if (touching) later = work; else work();
+}
+function listenHands() {
+  const change = (e) => {
+    touching = e.touches.length > 0;
+    // 누르기는 손을 뗀 바로 뒤에 처리되므로 조금 기다린다
+    if (!touching && later) setTimeout(() => { if (!touching && later) { const work = later; later = null; work(); } }, 100);
+  };
+  for (const name of ['touchstart', 'touchend', 'touchcancel']) document.addEventListener(name, change, { passive: true });
+}
+
+function listenSwipe(moveMonth) {
+  listenHands();
+  let from = null;
+  const follow = (x) => { const page = $('.cal') || $('main > .page') || $('main > *'); if (page) page.style.transform = x ? `translateX(${x}px)` : ''; };
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    from = e.touches.length === 1 && MONTH_TABS.includes(app.tab) && e.target.closest('main') && t.clientX > EDGE && t.clientX < innerWidth - EDGE ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!from) return;
+    const dx = e.touches[0].clientX - from.x, dy = e.touches[0].clientY - from.y;
+    if (!from.side && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { from = null; return; }
+    if (Math.abs(dx) > 10) from.side = true;
+    if (from.side) follow(dx * 0.5);
+  }, { passive: true });
+  const end = (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from.x, far = from.side && e.type === 'touchend' && Math.abs(dx) > FAR;
+    from = null;
+    follow(0);
+    if (far) moveMonth(dx < 0 ? 1 : -1);
+  };
+  document.addEventListener('touchend', end);
+  document.addEventListener('touchcancel', end);
+}
+
 // ── src/web/views/welcome.js ──
 // 아직 연결되지 않은 폰의 첫 화면: 초대 등록, 폰 변경, 사장님 설정
 
@@ -900,6 +949,8 @@ function settingsView() {
 const OWNER_TABS = { calendar: ['달력', calendarView], settlement: ['정산', settlementView], people: ['알바생', peopleView], settings: ['설정', settingsView] };
 const WORKER_TABS = { calendar: ['달력', calendarView], pay: ['급여', myPayView], info: ['내 정보', myInfoView] };
 
+const FORM_TABS = ['info', 'settings']; // 화면 안에 바로 적는 칸이 있는 곳
+
 const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불러오는 중입니다.</p><button class="big" data-do="reload">다시 불러오기</button></div>`;
 
 function screenHtml() {
@@ -908,7 +959,7 @@ function screenHtml() {
   const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
   // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
-  const locked = app.data.fromPhone && ['info', 'settings'].includes(app.tab), page = tabs[app.tab][1]();
+  const locked = app.data.fromPhone && FORM_TABS.includes(app.tab), page = tabs[app.tab][1]();
   const view = locked ? `<fieldset class="locked" disabled>${page}</fieldset>` : page;
   return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
@@ -923,11 +974,14 @@ function render() {
 }
 // 뒤에서 자료를 받았을 때: 보이는 것이 같으면 그대로 둬서 넘기던 손가락을 방해하지 않는다
 function renderIfChanged() {
+  // 적고 있는 칸이 있는 화면은 지우지 않는다. 잠긴 옛 내용이면 새로 그려서 연다.
+  if (FORM_TABS.includes(app.tab) && drawn.includes('<nav>') && !drawn.includes('class="locked"')) return;
   if (screenHtml() !== drawn) render();
 }
 
 // ── src/web/client.js ──
 // 서버 호출. 화면은 먼저 바꾸고 자료는 뒤에서 맞춘다.
+
 
 
 
@@ -943,14 +997,14 @@ function keepData(fresh) {
   app.saveData?.(app.data);
 }
 
-async function request(action, payload) {
-  setBusy(1);
+async function request(action, payload, quiet = false) {
+  if (!quiet) setBusy(1);
   try {
     const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
     if (reply.signedOut) { app.saveSession({ token: '' }); app.data = null; app.unsaved = []; app.welcome = 'home'; render(); }
     if (!reply.ok) throw new Error(reply.error);
     return reply;
-  } finally { setBusy(-1); }
+  } finally { if (!quiet) setBusy(-1); }
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
@@ -969,16 +1023,15 @@ function call(action, payload) {
 }
 
 // center의 앞뒤 달을 받아 모아 둔다
-async function loadAround(center) {
+async function loadAround(center, quiet = false) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
   for (const m of months) loadingMonths.add(m);
   try {
-    const { data } = await request('loadMonth', { month: center });
+    const { data } = await request('loadMonth', { month: center }, quiet);
     // 저장과 겹쳤으면 옛 자료일 수 있고, 다른 폰으로 바꿨으면 남의 자료이므로 버린다
     if (busy || at !== writes || session !== app.session) return;
     keepData(data);
-    // 설정 같은 화면에서 글자를 적는 중이면 지우지 않는다
-    if (!document.activeElement?.matches('#app input')) renderIfChanged();
+    whenHandsOff(renderIfChanged);
   } finally { for (const m of months) loadingMonths.delete(m); }
   if (!isLoaded()) loadAhead(); // 받는 사이에 더 먼 달로 넘어갔으면 이어서 받는다
 }
@@ -992,6 +1045,11 @@ function loadAhead(onError = () => {}) {
 async function refresh() {
   await loadAround(app.month);
   loadAhead();
+}
+
+// 상대가 바꾼 것이 있는지 조용히 묻는다. 이미 받는 중이거나 저장 중이면 그 답에 새 자료가 온다.
+async function checkForNews() {
+  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month, true);
 }
 
 // 받아 둔 달이면 바로 보여 주고, 모자라거나 오래된 달은 뒤에서 받아 온다
@@ -1297,40 +1355,6 @@ const FORMS = {
     rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
 };
 
-// ── src/web/swipe.js ──
-// 달마다 내용이 바뀌는 화면을 좌우로 밀면 달이 넘어간다
-
-
-
-const EDGE = 24; // 화면 끝에서 시작한 밀기는 아이폰의 뒤로 가기에 맡긴다
-const FAR = 50;
-const MONTH_TABS = ['calendar', 'settlement', 'people', 'pay'];
-
-function listenSwipe(moveMonth) {
-  let from = null;
-  const follow = (x) => { const page = $('.cal') || $('main > .page') || $('main > *'); if (page) page.style.transform = x ? `translateX(${x}px)` : ''; };
-  document.addEventListener('touchstart', (e) => {
-    const t = e.touches[0];
-    from = e.touches.length === 1 && MONTH_TABS.includes(app.tab) && e.target.closest('main') && t.clientX > EDGE && t.clientX < innerWidth - EDGE ? { x: t.clientX, y: t.clientY } : null;
-  }, { passive: true });
-  document.addEventListener('touchmove', (e) => {
-    if (!from) return;
-    const dx = e.touches[0].clientX - from.x, dy = e.touches[0].clientY - from.y;
-    if (!from.side && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { from = null; return; }
-    if (Math.abs(dx) > 10) from.side = true;
-    if (from.side) follow(dx * 0.5);
-  }, { passive: true });
-  const end = (e) => {
-    if (!from) return;
-    const dx = e.changedTouches[0].clientX - from.x, far = from.side && e.type === 'touchend' && Math.abs(dx) > FAR;
-    from = null;
-    follow(0);
-    if (far) moveMonth(dx < 0 ? 1 : -1);
-  };
-  document.addEventListener('touchend', end);
-  document.addEventListener('touchcancel', end);
-}
-
 // ── src/web/events.js ──
 // 누르기·입력·보내기를 한곳에서 받아 알맞은 기능으로 넘긴다
 
@@ -1370,6 +1394,45 @@ function listen() {
     if (['start', 'end'].includes(e.target.id)) updateShiftHint(); });
 }
 
+// ── src/web/live-update.js ──
+// 앱이 화면에 떠 있는 동안 상대가 바꾼 내용을 받아 온다.
+// 모든 매장이 구글 서버 하나를 함께 쓰고, 동시에 30건까지와 하루 총 처리 시간의 한도가 있다.
+// 그래서 만지지 않는 화면은 뜸하게 묻고, 오래 두면 멈췄다가 다시 만질 때 바로 묻는다.
+
+
+
+const SECOND = 1000;
+
+// 마지막으로 만진 뒤 지난 시간과 바로 앞 요청의 실패 여부로 다음에 물을 때까지의 시간을 정한다. 0이면 멈춘다.
+function waitBeforeNext(idle, failed) {
+  if (idle > 600 * SECOND) return 0;
+  if (failed || idle > 300 * SECOND) return 60 * SECOND;
+  return idle > 60 * SECOND ? 20 * SECOND : 5 * SECOND;
+}
+
+function startLiveUpdate() {
+  let touched = Date.now(), failed = false, timer, asking = false;
+  const plan = () => {
+    clearTimeout(timer);
+    const wait = waitBeforeNext(Date.now() - touched, failed);
+    if (wait && !document.hidden) timer = setTimeout(ask, wait);
+  };
+  async function ask() {
+    if (asking) return;
+    asking = true;
+    try { if (app.session?.token) await checkForNews(); failed = false; } catch { failed = true; }
+    asking = false;
+    plan();
+  }
+  document.addEventListener('pointerdown', () => {
+    const wasAway = Date.now() - touched > 60 * SECOND;
+    touched = Date.now();
+    if (wasAway) ask(); // 오랜만에 만지면 기다리지 않고 바로 묻는다
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else { touched = Date.now(); ask(); } });
+  plan();
+}
+
 // ── src/web/phone-copy.js ──
 // 앱을 열자마자 화면을 보여 주려고 이 폰에 남겨 두는 자료. 서버가 이 폰에 보낸 것만 있고, 연결이 끊기면 지운다.
 const COPY = 'alba-note-data';
@@ -1392,6 +1455,7 @@ function readCopy() {
 
 // ── src/web/start-live.js ──
 // 실제 앱 시작: 구글 서버에 연결하고 이 폰의 열쇠를 기억한다
+
 
 
 
@@ -1430,8 +1494,7 @@ function startLive() {
   if (app.session.token) run(refresh);
   else if (moveCode) run(async () => { app.saveSession(await save('redeemMoveCode', { code: moveCode, label: deviceLabel(navigator.userAgent) })); await refresh(); });
   else if (code) FORMS.findInvite({ code });
-  // 다시 앱으로 돌아오면 상대가 바꾼 내용을 받아 온다
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && app.session.token && !document.querySelector('dialog[open]') && app.tab === 'calendar') refresh().catch(() => {}); });
+  startLiveUpdate();
 }
 startLive();
 

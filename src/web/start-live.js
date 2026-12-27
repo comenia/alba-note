@@ -5,6 +5,7 @@ import { deviceLabel, inviteCodeIn, isIos, moveCodeIn } from './links.js';
 import { listen } from './events.js';
 import { render } from './render.js';
 import { refresh, run, save } from './client.js';
+import { startLiveUpdate } from './live-update.js';
 import { watchInstall } from './install.js';
 import { clearCopy, readCopy, saveCopy } from './phone-copy.js';
 import { FORMS } from './forms.js';
@@ -37,7 +38,6 @@ function startLive() {
   if (app.session.token) run(refresh);
   else if (moveCode) run(async () => { app.saveSession(await save('redeemMoveCode', { code: moveCode, label: deviceLabel(navigator.userAgent) })); await refresh(); });
   else if (code) FORMS.findInvite({ code });
-  // 다시 앱으로 돌아오면 상대가 바꾼 내용을 받아 온다
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && app.session.token && !document.querySelector('dialog[open]') && app.tab === 'calendar') refresh().catch(() => {}); });
+  startLiveUpdate();
 }
 startLive();

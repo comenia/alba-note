@@ -2,6 +2,7 @@
 import { app, isLoaded } from './state.js';
 import { mergeMonths, monthsAround, nextCenter } from './month-cache.js';
 import { $, toast, setBusy } from './ui.js';
+import { whenHandsOff } from './swipe.js';
 import { render, renderIfChanged } from './render.js';
 
 let writes = 0; // 지금까지 시작한 저장 수
@@ -14,14 +15,14 @@ function keepData(fresh) {
   app.saveData?.(app.data);
 }
 
-async function request(action, payload) {
-  setBusy(1);
+async function request(action, payload, quiet = false) {
+  if (!quiet) setBusy(1);
   try {
     const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
     if (reply.signedOut) { app.saveSession({ token: '' }); app.data = null; app.unsaved = []; app.welcome = 'home'; render(); }
     if (!reply.ok) throw new Error(reply.error);
     return reply;
-  } finally { setBusy(-1); }
+  } finally { if (!quiet) setBusy(-1); }
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
@@ -40,16 +41,15 @@ export function call(action, payload) {
 }
 
 // center의 앞뒤 달을 받아 모아 둔다
-async function loadAround(center) {
+async function loadAround(center, quiet = false) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
   for (const m of months) loadingMonths.add(m);
   try {
-    const { data } = await request('loadMonth', { month: center });
+    const { data } = await request('loadMonth', { month: center }, quiet);
     // 저장과 겹쳤으면 옛 자료일 수 있고, 다른 폰으로 바꿨으면 남의 자료이므로 버린다
     if (busy || at !== writes || session !== app.session) return;
     keepData(data);
-    // 설정 같은 화면에서 글자를 적는 중이면 지우지 않는다
-    if (!document.activeElement?.matches('#app input')) renderIfChanged();
+    whenHandsOff(renderIfChanged);
   } finally { for (const m of months) loadingMonths.delete(m); }
   if (!isLoaded()) loadAhead(); // 받는 사이에 더 먼 달로 넘어갔으면 이어서 받는다
 }
@@ -63,6 +63,11 @@ function loadAhead(onError = () => {}) {
 export async function refresh() {
   await loadAround(app.month);
   loadAhead();
+}
+
+// 상대가 바꾼 것이 있는지 조용히 묻는다. 이미 받는 중이거나 저장 중이면 그 답에 새 자료가 온다.
+export async function checkForNews() {
+  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month, true);
 }
 
 // 받아 둔 달이면 바로 보여 주고, 모자라거나 오래된 달은 뒤에서 받아 온다

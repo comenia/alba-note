@@ -6,7 +6,22 @@ const EDGE = 24; // 화면 끝에서 시작한 밀기는 아이폰의 뒤로 가
 const FAR = 50;
 const MONTH_TABS = ['calendar', 'settlement', 'people', 'pay'];
 
+// 화면을 만지는 중에 다시 그리면 밀기와 누르기가 끊기므로, 손을 뗀 뒤에 한다
+let touching = false, later = null;
+export function whenHandsOff(work) {
+  if (touching) later = work; else work();
+}
+function listenHands() {
+  const change = (e) => {
+    touching = e.touches.length > 0;
+    // 누르기는 손을 뗀 바로 뒤에 처리되므로 조금 기다린다
+    if (!touching && later) setTimeout(() => { if (!touching && later) { const work = later; later = null; work(); } }, 100);
+  };
+  for (const name of ['touchstart', 'touchend', 'touchcancel']) document.addEventListener(name, change, { passive: true });
+}
+
 export function listenSwipe(moveMonth) {
+  listenHands();
   let from = null;
   const follow = (x) => { const page = $('.cal') || $('main > .page') || $('main > *'); if (page) page.style.transform = x ? `translateX(${x}px)` : ''; };
   document.addEventListener('touchstart', (e) => {

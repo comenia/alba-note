@@ -29,10 +29,10 @@ export function openShiftForm(shift, draft) {
   if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
   const memberId = shift?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
-  const s = draft || shift || { date: app.day || (todayText().startsWith(app.month) ? todayText() : `${app.month}-01`), start: '', end: '', memo: '' };
+  const s = draft || shift || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
   const locked = shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
-    ${field('date', '날짜', `type="date" required ${val(s.date)}`)}
+    ${field('date', '날짜', `type="date" required max="${todayText()}" ${val(s.date)}`)}
     <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
     ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}

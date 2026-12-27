@@ -232,3 +232,12 @@ test('코드를 다른 칸에 넣으면 어디에 넣을지 알려 준다', () =
   w.wait(8 * 86400000);
   w.fails(/기간이 지난/, 'inviteInfo', { code: a.code });
 });
+test('근무는 한국 날짜로 오늘까지만 입력하고 고칠 수 있다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  for (const token of [a.token, w.owner]) w.fails(/오늘까지/, 'addShift', { ...work, memberId: a.id, date: '2026-12-28' }, token);
+  w.ok('addShift', { ...work, date: '2026-12-27' }, a.token);
+  const { id } = w.ok('loadMonth', { month: '2026-12' }, a.token).shifts[0];
+  w.fails(/오늘까지/, 'requestEdit', { ...work, id, date: '2026-12-28' }, a.token);
+  w.wait(12 * 3600000); // 한국은 28일 0시
+  w.ok('addShift', { ...work, date: '2026-12-28' }, a.token);
+});

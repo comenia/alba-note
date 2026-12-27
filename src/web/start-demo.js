@@ -30,7 +30,7 @@ function startDemo() {
     current = key;
     closeSheet();
     setSaved(null);
-    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
+    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
     drawBar(); render();
     if (app.session.token) run(refresh, '', '');
   }

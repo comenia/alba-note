@@ -49,6 +49,9 @@ export function paydayOf(month, day) {
   return `${next}-${pad2(Math.min(day, daysInMonth(next)))}`;
 }
 
+// 서버가 어디에 있든 한국 날짜로 본다
+export const koreaDate = (now) => new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+
 export function isDate(text) {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) && addDays(text, 0) === text;
 }

@@ -1,6 +1,6 @@
 // 입력 창을 보냈을 때 하는 일
 import { readTime } from '../core/time.js';
-import { app } from './state.js';
+import { app, todayText } from './state.js';
 import { refresh, run, save } from './client.js';
 import { render } from './render.js';
 import { closeSheet, toast } from './ui.js';
@@ -10,7 +10,7 @@ import { openShiftForm } from './views/shift-form.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteResult } from './views/people.js';
 
-const signIn = ({ token }) => { app.saveSession({ token }); app.tab = 'calendar'; return refresh(); };
+const signIn = ({ token }) => { app.saveSession({ token }); app.tab = 'calendar'; app.tabsBefore = []; return refresh(); };
 const label = () => deviceLabel(navigator.userAgent);
 const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin: Math.round(Number(v.weeklyHours || 0) * 60), deduction: v.deduction, hiredOn: v.hiredOn });
 
@@ -42,6 +42,7 @@ export const FORMS = {
   // 창을 바로 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
   shift: async (v, form) => {
     const id = form.dataset.id, shift = { date: v.date, start: readTime(v.start), end: readTime(v.end), memo: v.memo };
+    if (shift.date > todayText()) return toast('오늘까지의 근무만 입력할 수 있습니다.', true);
     const old = id && [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();

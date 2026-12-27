@@ -7,6 +7,7 @@ import { render } from './render.js';
 import { $, askConfirm, closeSheet, openSheet, toast } from './ui.js';
 import { plainUrl } from './links.js';
 import { install } from './install.js';
+import { openTab } from './back-key.js';
 import { answerNow, askChangeNow, cancelNow, isAsked } from './optimistic.js';
 import { openShiftForm, updateShiftHint } from './views/shift-form.js';
 import { openPayDetail } from './views/settlement.js';
@@ -33,7 +34,7 @@ export const ACTIONS = {
   reload: () => run(refresh, '', '불러오는 중입니다.'),
   registerHere: () => { app.registerHere = true; render(); },
   welcome: (d) => { app.welcome = d.to; render(); },
-  tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
+  tab: (d) => { openTab(d.to); render(); scrollTo(0, 0); },
   pickDay: (d) => {
     app.day = d.day;
     render();

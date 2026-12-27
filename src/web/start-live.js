@@ -3,6 +3,7 @@ import { app, todayText } from './state.js';
 import { SERVER_ID } from '../config.js';
 import { deviceLabel, inviteCodeIn, isIos, moveCodeIn } from './links.js';
 import { listen } from './events.js';
+import { listenBackKey } from './back-key.js';
 import { render } from './render.js';
 import { refresh, run, save } from './client.js';
 import { setSaved } from './pending.js';
@@ -35,6 +36,7 @@ function startLive() {
   if (!isIos()) document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="manifest.webmanifest">');
   watchInstall();
   listen();
+  listenBackKey();
   render();
   if (app.session.token) run(refresh, '', '');
   else if (moveCode) run(async () => { app.saveSession(await save('redeemMoveCode', { code: moveCode, label: deviceLabel(navigator.userAgent) })); await refresh(); });

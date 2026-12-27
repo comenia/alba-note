@@ -1,6 +1,6 @@
 // 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
 import { esc } from '../core/html.js';
-import { addDays, formatDay } from '../core/time.js';
+import { addDays, formatDay, koreaDate } from '../core/time.js';
 import { shiftsOverlap } from '../core/shift-time.js';
 import { cleanShift, need } from './validate.js';
 import { bringBack, findAnywhere, rowsBetween } from './archive.js';
@@ -11,6 +11,8 @@ function findShift(ctx, me, id) {
   need(shift && (me.role === 'owner' || shift.memberId === me.id), '근무 기록을 찾을 수 없습니다.');
   return shift;
 }
+
+const needNotFuture = (ctx, date) => need(date <= koreaDate(ctx.now()), '오늘까지의 근무만 입력할 수 있습니다.');
 
 function needNoOverlap(ctx, memberId, next, exceptId) {
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -26,6 +28,7 @@ export function addShift(ctx, me, p) {
   const worker = findWorker(ctx, me.role === 'owner' ? p.memberId : me.id);
   need(worker.status !== 'left', '그만둔 알바생입니다.');
   const shift = cleanShift(p);
+  needNotFuture(ctx, shift.date);
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
@@ -56,6 +59,7 @@ export function notifyChange(ctx, me, p) {
 export function requestEdit(ctx, me, p) {
   const shift = findShift(ctx, me, p.id);
   const next = cleanShift(p);
+  needNotFuture(ctx, next.date);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
   needNoOverlap(ctx, shift.memberId, next, shift.id);
   requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);

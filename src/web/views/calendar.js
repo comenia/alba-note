@@ -45,7 +45,8 @@ function shiftRow(s, title, detail) {
   return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
     <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`;
 }
-const newButton = (label) => `<button class="primary big" data-do="newShift">${label}</button>`;
+// 내일부터는 입력할 수 없으므로 버튼 대신 안내를 보여 준다
+const newButton = (label) => ((app.day || `${app.month}-01`) > todayText() ? '<p class="note">오늘까지의 근무만 입력할 수 있습니다.</p>' : `<button class="primary big" data-do="newShift">${label}</button>`);
 
 // 사장님: 평소에는 알바생별 총 시간, 날짜를 누르면 그날 근무
 function ownerPanel(rows) {

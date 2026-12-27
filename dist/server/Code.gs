@@ -257,6 +257,9 @@ function paydayOf(month, day) {
   return `${next}-${pad2(Math.min(day, daysInMonth(next)))}`;
 }
 
+// 서버가 어디에 있든 한국 날짜로 본다
+const koreaDate = (now) => new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+
 function isDate(text) {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) && addDays(text, 0) === text;
 }
@@ -775,6 +778,8 @@ function findShift(ctx, me, id) {
   return shift;
 }
 
+const needNotFuture = (ctx, date) => need(date <= koreaDate(ctx.now()), '오늘까지의 근무만 입력할 수 있습니다.');
+
 function needNoOverlap(ctx, memberId, next, exceptId) {
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const clash = rowsBetween(ctx, 'shifts', addDays(next.date, -1), addDays(next.date, 1)).some((s) => {
@@ -789,6 +794,7 @@ function addShift(ctx, me, p) {
   const worker = findWorker(ctx, me.role === 'owner' ? p.memberId : me.id);
   need(worker.status !== 'left', '그만둔 알바생입니다.');
   const shift = cleanShift(p);
+  needNotFuture(ctx, shift.date);
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
@@ -819,6 +825,7 @@ function notifyChange(ctx, me, p) {
 function requestEdit(ctx, me, p) {
   const shift = findShift(ctx, me, p.id);
   const next = cleanShift(p);
+  needNotFuture(ctx, next.date);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
   needNoOverlap(ctx, shift.memberId, next, shift.id);
   requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);

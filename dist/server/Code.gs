@@ -24,6 +24,182 @@ function decodeCell(type, text) {
   return type === 'number' ? Number(text || 0) : String(text);
 }
 
+// ── src/server/sheet-store.js ──
+// 구글 시트를 표처럼 쓰는 저장소
+
+
+// 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
+function sheetStore(quick) {
+  let opened = null;
+  const book = () => (opened ||= SpreadsheetApp.getActiveSpreadsheet()); // 임시 저장소로 충분하면 시트를 열지 않는다
+  const cache = {}, changed = new Set();
+  let sheetOnly = false, unsure = false;
+  // 시트에 적다가 실패하면 복사본을 만들지 않는다
+  const writing = (work) => (...args) => { try { work(...args); } catch (error) { unsure = true; throw error; } };
+  const create = (table, keys) => {
+    const sheet = book().insertSheet(table);
+    sheet.getRange(1, 1, sheet.getMaxRows(), keys.length).setNumberFormat('@');
+    sheet.getRange(1, 1, 1, keys.length).setValues([keys]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  };
+  const addColumns = (sheet, header, keys) => {
+    const missing = keys.filter((k) => !header.includes(k));
+    if (!missing.length) return header;
+    const width = header.length + missing.length;
+    if (sheet.getMaxColumns() < width) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
+    sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+    return [...header, ...missing];
+  };
+  const readSheet = (table, toWrite = false) => {
+    const keep = sheetOnly || toWrite ? () => {} : quick.beforeRead(table);
+    const keys = Object.keys(columnsOf(table));
+    const sheet = book().getSheetByName(table) || create(table, keys);
+    const [first, ...rows] = sheet.getDataRange().getDisplayValues();
+    const header = addColumns(sheet, first, keys);
+    cache[table] = { sheet, header, rows: rows.map((r) => header.map((_, i) => r[i] ?? '')) };
+    keep([header, ...cache[table].rows]);
+    return cache[table];
+  };
+  const open = (table) => {
+    if (cache[table]) return cache[table];
+    const copy = sheetOnly ? null : quick.read(table);
+    if (!copy) return readSheet(table);
+    return (cache[table] = { sheet: null, header: copy[0], rows: copy.slice(1) });
+  };
+  // 고칠 표는 줄 번호가 정확해야 하므로 복사본이 아니라 시트를 읽는다
+  const openToWrite = (table) => {
+    if (!changed.has(table)) { changed.add(table); quick.beforeWrite(table); }
+    return cache[table]?.sheet ? cache[table] : readSheet(table, true);
+  };
+  const write = (t, index) => t.sheet.getRange(index + 2, 1, 1, t.header.length).setNumberFormat('@').setValues([t.rows[index]]);
+  const indexOf = (t, id) => {
+    const at = t.header.indexOf('id'), i = t.rows.findIndex((r) => r[at] === id);
+    if (i < 0) throw new Error('row not found');
+    return i;
+  };
+  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && columnsOf(table)[k] ? encodeCell(columnsOf(table)[k], patch[k]) : cells[i] ?? ''));
+  const addRows = (table, list) => {
+    if (!list.length) return;
+    const t = openToWrite(table), first = t.rows.length, cells = list.map((row) => merge(table, t, [], row));
+    t.rows.push(...cells);
+    const lack = t.rows.length + 1 - t.sheet.getMaxRows();
+    if (lack > 0) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), lack + 200);
+    t.sheet.getRange(first + 2, 1, cells.length, t.header.length).setNumberFormat('@').setValues(cells);
+  };
+  return {
+    archives: (table) => book().getSheets().map((s) => s.getName()).filter((name) => isArchive(name) && name.startsWith(`${table}_`)),
+    insertMany: writing(addRows),
+    // 이어진 줄끼리 묶어 아래에서부터 지운다
+    removeMany: writing((table, ids) => {
+      const t = openToWrite(table), at = t.header.indexOf('id'), gone = new Set(ids);
+      if (t.sheet.getMaxRows() <= t.rows.length + 1) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
+      for (let end = t.rows.length - 1; end >= 0; end--) {
+        if (!gone.has(t.rows[end][at])) continue;
+        let start = end;
+        while (start > 0 && gone.has(t.rows[start - 1][at])) start--;
+        t.sheet.deleteRows(start + 2, end - start + 1);
+        end = start;
+      }
+      t.rows = t.rows.filter((r) => !gone.has(r[at]));
+    }),
+    // 쓴 것을 시트에 모두 적고, 다음에는 시트에서 다시 읽게 한다
+    sync() { SpreadsheetApp.flush(); sheetOnly = true; for (const table of Object.keys(cache)) delete cache[table]; },
+    // 고친 것을 시트에 모두 적은 뒤 복사본을 새로 바꾼다
+    finish() {
+      if (!changed.size) return;
+      SpreadsheetApp.flush();
+      for (const table of changed) if (cache[table] && !unsure) quick.afterWrite(table, [cache[table].header, ...cache[table].rows]);
+      changed.clear();
+    },
+    all: (table) => {
+      if (isArchive(table) && !cache[table] && !book().getSheetByName(table)) return [];
+      const t = open(table);
+      return t.rows.map((r) => Object.fromEntries(Object.entries(columnsOf(table)).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
+    },
+    insert: writing((table, row) => addRows(table, [row])),
+    update: writing((table, id, patch) => {
+      const t = openToWrite(table), i = indexOf(t, id);
+      t.rows[i] = merge(table, t, t.rows[i], patch);
+      write(t, i);
+    }),
+    remove: writing((table, id) => {
+      const t = openToWrite(table), i = indexOf(t, id);
+      // 마지막 줄까지 지우면 시트가 거부하므로 여유 줄을 먼저 만든다
+      if (t.sheet.getMaxRows() <= 2) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
+      t.sheet.deleteRow(i + 2);
+      t.rows.splice(i, 1);
+    }),
+  };
+}
+
+// ── src/server/table-cache.js ──
+// 표를 구글의 임시 저장소에 복사해 두고 시트 대신 읽는다. 시트는 표 하나 읽는 데 0.3초쯤 걸린다.
+// 표마다 판 번호가 있다. 고치면 새 번호로 바꾸므로, 고치는 사이에 읽은 옛 내용은 다시 쓰이지 않는다.
+const KEEP = 3600; // 초
+const PIECE = 30000; // 한 칸은 100KB까지라, 한글이어도 넘지 않게 나눈다
+const MAX_PIECES = 60;
+
+// 이모지가 조각 사이에서 잘려 깨지지 않게 \\u 글자로 바꾼다
+const plain = (text) => text.replace(/[\ud800-\udfff]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
+const versionKey = (table) => `v:${table}`;
+
+function createTableCache(cache, names, newId) {
+  let versions = null, firsts = {};
+
+  // 모든 표의 판 번호와 첫 조각을 두 번의 요청으로 받는다
+  function start() {
+    if (versions) return;
+    versions = cache.getAll(names.map(versionKey));
+    const keys = names.filter((t) => versions[versionKey(t)]).map((t) => `${t}:${versions[versionKey(t)]}:0`);
+    firsts = keys.length ? cache.getAll(keys) : {};
+  }
+
+  // 임시 저장소가 고장 나도 시트로 계속 쓴다
+  const orElse = (work, fallback) => { try { return work(); } catch (error) { return fallback; } };
+
+  // 없거나 조각이 빠졌으면 null
+  function read(table) {
+    if (!names.includes(table)) return null;
+    start();
+    const base = `${table}:${versions[versionKey(table)]}`, first = firsts[`${base}:0`];
+    if (!first) return null;
+    const cut = first.indexOf('|'), count = Number(first.slice(0, cut));
+    const keys = Array.from({ length: count - 1 }, (_, i) => `${base}:${i + 1}`), rest = keys.length ? cache.getAll(keys) : {};
+    if (keys.some((k) => rest[k] === undefined)) return null;
+    return JSON.parse(first.slice(cut + 1) + keys.map((k) => rest[k]).join(''));
+  }
+
+  function put(table, version, value) {
+    const text = plain(JSON.stringify(value)), pieces = {}, count = Math.ceil(text.length / PIECE);
+    if (count > MAX_PIECES) return;
+    for (let i = 0; i < count; i++) pieces[`${table}:${version}:${i}`] = (i ? '' : `${count}|`) + text.slice(i * PIECE, (i + 1) * PIECE);
+    cache.putAll(pieces, KEEP);
+  }
+
+  return {
+    read: (table) => orElse(() => read(table), null),
+    // 시트에서 읽기 전에 부른다. 판 번호를 먼저 정해 두어야 그 뒤에 고친 것이 이긴다.
+    // 돌려준 함수로 읽은 내용을 넣는다.
+    beforeRead: (table) => orElse(() => {
+      if (!names.includes(table)) return () => {};
+      start();
+      const key = versionKey(table);
+      if (!versions[key]) { versions[key] = newId(); cache.put(key, versions[key], KEEP); }
+      return (value) => orElse(() => put(table, versions[key], value));
+    }, () => {}),
+    // 고치기 전에 부른다. 도중에 멈춰도 옛 내용이 남지 않는다.
+    beforeWrite(table) { if (names.includes(table)) cache.remove(versionKey(table)); },
+    // 시트에 다 적은 뒤에 부른다
+    afterWrite(table, value) {
+      if (!names.includes(table)) return;
+      const version = newId();
+      orElse(() => { put(table, version, value); cache.put(versionKey(table), version, KEEP); });
+    },
+    clear() { cache.removeAll(names.map(versionKey)); },
+  };
+}
+
 // ── src/core/html.js ──
 // 화면과 메일에 넣는 글자를 안전하게 바꾼다
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -627,11 +803,17 @@ function notifyOther(ctx, me, shift) {
   } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
 }
 
-function requestChange(ctx, me, shift, change) {
+function requestChange(ctx, me, shift, change, later) {
   need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
   bringBack(ctx, 'shifts', shift.id);
   ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
-  if (!shift.change) notifyOther(ctx, me, shift);
+  if (!shift.change && !later) notifyOther(ctx, me, shift);
+}
+
+// 메일은 1초쯤 걸려서, 앱이 요청을 저장한 뒤에 따로 부탁한다
+function notifyChange(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  if (shift.change?.by === me.role) notifyOther(ctx, me, shift);
 }
 
 function requestEdit(ctx, me, p) {
@@ -639,11 +821,11 @@ function requestEdit(ctx, me, p) {
   const next = cleanShift(p);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
   needNoOverlap(ctx, shift.memberId, next, shift.id);
-  requestChange(ctx, me, shift, { kind: 'edit', ...next });
+  requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);
 }
 
 function requestDelete(ctx, me, p) {
-  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' });
+  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' }, p.notifyLater);
 }
 
 function answerChange(ctx, me, p) {
@@ -957,7 +1139,7 @@ function loadMonth(ctx, me, p) {
 
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
@@ -984,7 +1166,7 @@ function handleRequest(ctx, request) {
 }
 
 // ── src/server/apps-script.js ──
-// Google Apps Script 연결부: 시트에 저장하고 구글 계정으로 메일을 보낸다
+// Google Apps Script 연결부: 앱의 요청을 받고, 구글 계정으로 메일을 보내고, 매달 관리를 한다
 
 
 
@@ -992,86 +1174,7 @@ function handleRequest(ctx, request) {
 
 
 
-// 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
-function sheetStore() {
-  const book = SpreadsheetApp.getActiveSpreadsheet();
-  const cache = {};
-  const create = (table, keys) => {
-    const sheet = book.insertSheet(table);
-    sheet.getRange(1, 1, sheet.getMaxRows(), keys.length).setNumberFormat('@');
-    sheet.getRange(1, 1, 1, keys.length).setValues([keys]);
-    sheet.setFrozenRows(1);
-    return sheet;
-  };
-  const addColumns = (sheet, header, keys) => {
-    const missing = keys.filter((k) => !header.includes(k));
-    if (!missing.length) return header;
-    const width = header.length + missing.length;
-    if (sheet.getMaxColumns() < width) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
-    sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
-    return [...header, ...missing];
-  };
-  const open = (table) => {
-    if (cache[table]) return cache[table];
-    const keys = Object.keys(columnsOf(table));
-    const sheet = book.getSheetByName(table) || create(table, keys);
-    const [first, ...rows] = sheet.getDataRange().getDisplayValues();
-    const header = addColumns(sheet, first, keys);
-    return (cache[table] = { sheet, header, rows: rows.map((r) => header.map((_, i) => r[i] ?? '')) });
-  };
-  const write = (t, index) => t.sheet.getRange(index + 2, 1, 1, t.header.length).setNumberFormat('@').setValues([t.rows[index]]);
-  const indexOf = (t, id) => {
-    const at = t.header.indexOf('id'), i = t.rows.findIndex((r) => r[at] === id);
-    if (i < 0) throw new Error('row not found');
-    return i;
-  };
-  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && columnsOf(table)[k] ? encodeCell(columnsOf(table)[k], patch[k]) : cells[i] ?? ''));
-  const addRows = (table, list) => {
-    if (!list.length) return;
-    const t = open(table), first = t.rows.length, cells = list.map((row) => merge(table, t, [], row));
-    t.rows.push(...cells);
-    const lack = t.rows.length + 1 - t.sheet.getMaxRows();
-    if (lack > 0) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), lack + 200);
-    t.sheet.getRange(first + 2, 1, cells.length, t.header.length).setNumberFormat('@').setValues(cells);
-  };
-  return {
-    archives: (table) => book.getSheets().map((s) => s.getName()).filter((name) => isArchive(name) && name.startsWith(`${table}_`)),
-    insertMany: addRows,
-    // 이어진 줄끼리 묶어 아래에서부터 지운다
-    removeMany(table, ids) {
-      const t = open(table), at = t.header.indexOf('id'), gone = new Set(ids);
-      if (t.sheet.getMaxRows() <= t.rows.length + 1) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
-      for (let end = t.rows.length - 1; end >= 0; end--) {
-        if (!gone.has(t.rows[end][at])) continue;
-        let start = end;
-        while (start > 0 && gone.has(t.rows[start - 1][at])) start--;
-        t.sheet.deleteRows(start + 2, end - start + 1);
-        end = start;
-      }
-      t.rows = t.rows.filter((r) => !gone.has(r[at]));
-    },
-    // 쓴 것을 시트에 모두 적고, 다음에는 시트에서 다시 읽게 한다
-    sync() { SpreadsheetApp.flush(); for (const table of Object.keys(cache)) delete cache[table]; },
-    all: (table) => {
-      if (isArchive(table) && !cache[table] && !book.getSheetByName(table)) return [];
-      const t = open(table);
-      return t.rows.map((r) => Object.fromEntries(Object.entries(columnsOf(table)).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
-    },
-    insert(table, row) { addRows(table, [row]); },
-    update(table, id, patch) {
-      const t = open(table), i = indexOf(t, id);
-      t.rows[i] = merge(table, t, t.rows[i], patch);
-      write(t, i);
-    },
-    remove(table, id) {
-      const t = open(table), i = indexOf(t, id);
-      // 마지막 줄까지 지우면 시트가 거부하므로 여유 줄을 먼저 만든다
-      if (t.sheet.getMaxRows() <= 2) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
-      t.sheet.deleteRow(i + 2);
-      t.rows.splice(i, 1);
-    },
-  };
-}
+
 
 // 앱 주소에 올려 둔 최신 최저임금과 요율을 받아 둔다. 실패하면 전에 받아 둔 것을 계속 쓴다.
 function fetchRates() {
@@ -1092,11 +1195,13 @@ function useSavedRates() {
   } catch (error) { console.error('받아 둔 요율을 읽지 못했습니다. ' + error); }
 }
 
+const tableCache = () => createTableCache(CacheService.getScriptCache(), Object.keys(TABLES), () => Utilities.getUuid());
+
 function appsScriptContext() {
   const hash = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
   useSavedRates();
   return {
-    store: sheetStore(),
+    store: sheetStore(tableCache()),
     appUrl: APP_URL,
     now: () => Date.now(),
     newId: () => Utilities.getUuid().replace(/-/g, ''),
@@ -1112,15 +1217,15 @@ function doPost(e) {
   const reply = (body) => ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
   let request;
   try { request = JSON.parse(e.postData.contents); } catch (error) { return reply({ ok: false, error: '요청을 읽지 못했습니다.' }); }
-  if (request && request.action === 'loadMonth') return reply(handleRequest(appsScriptContext(), request));
+  // 시트를 고치지 않는 요청
+  if (request && ['loadMonth', 'notifyChange'].includes(request.action)) return reply(handleRequest(appsScriptContext(), request));
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return reply({ ok: false, error: '지금 사용이 많습니다. 다시 시도해 주세요.' });
+  const ctx = appsScriptContext();
   try {
-    const response = handleRequest(appsScriptContext(), request);
-    SpreadsheetApp.flush();
-    return reply(response);
+    return reply(handleRequest(ctx, request));
   } finally {
-    lock.releaseLock();
+    try { ctx.store.finish(); } finally { lock.releaseLock(); }
   }
 }
 
@@ -1133,7 +1238,9 @@ function doGet() {
 function setup() {
   const ctx = appsScriptContext();
   Object.keys(TABLES).forEach((table) => ctx.store.all(table));
-  console.log('사장님 가입 코드: ' + issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'));
+  const code = issueCode(ctx, { id: 'operator', storeId: '' }, 'signup');
+  ctx.store.finish();
+  console.log('사장님 가입 코드: ' + code);
   console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
 }
 
@@ -1145,8 +1252,8 @@ function monthlyCare() {
   try {
     const ctx = appsScriptContext();
     const backup = SpreadsheetApp.getActiveSpreadsheet().copy('알바노트 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
-    const moved = archiveOldRows(ctx);
-    SpreadsheetApp.flush();
+    let moved;
+    try { moved = archiveOldRows(ctx); } finally { ctx.store.finish(); }
     const rates = fetchRates();
     console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건 / 최저시급 ${rates ? '받음' : '받지 못함'}`);
   } finally {
@@ -1154,10 +1261,17 @@ function monthlyCare() {
   }
 }
 
+// 시트를 손으로 고치면 저절로 실행: 복사본을 버리고 시트를 다시 읽게 한다
+function sheetChanged() {
+  tableCache().clear();
+}
+
 // 운영자가 한 번 실행: 매달 자동 백업을 켜고 첫 백업을 만든다. 다시 실행해도 하나만 남는다.
 function startMonthlyCare() {
-  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'monthlyCare').forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.getProjectTriggers().filter((t) => ['monthlyCare', 'sheetChanged'].includes(t.getHandlerFunction())).forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('monthlyCare').timeBased().onMonthDay(1).atHour(4).create();
+  ScriptApp.newTrigger('sheetChanged').forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onChange().create();
+  sheetChanged();
   monthlyCare();
   console.log('매달 자동 백업을 켰습니다.');
 }

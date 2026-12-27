@@ -892,11 +892,17 @@ function notifyOther(ctx, me, shift) {
   } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
 }
 
-function requestChange(ctx, me, shift, change) {
+function requestChange(ctx, me, shift, change, later) {
   need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
   bringBack(ctx, 'shifts', shift.id);
   ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
-  if (!shift.change) notifyOther(ctx, me, shift);
+  if (!shift.change && !later) notifyOther(ctx, me, shift);
+}
+
+// 메일은 1초쯤 걸려서, 앱이 요청을 저장한 뒤에 따로 부탁한다
+function notifyChange(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  if (shift.change?.by === me.role) notifyOther(ctx, me, shift);
 }
 
 function requestEdit(ctx, me, p) {
@@ -904,11 +910,11 @@ function requestEdit(ctx, me, p) {
   const next = cleanShift(p);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
   needNoOverlap(ctx, shift.memberId, next, shift.id);
-  requestChange(ctx, me, shift, { kind: 'edit', ...next });
+  requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);
 }
 
 function requestDelete(ctx, me, p) {
-  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' });
+  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' }, p.notifyLater);
 }
 
 function answerChange(ctx, me, p) {
@@ -1102,7 +1108,7 @@ function loadMonth(ctx, me, p) {
 
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
@@ -1738,6 +1744,9 @@ function call(action, payload) {
   return job;
 }
 
+// 결과를 기다릴 필요가 없는 부탁
+const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
+
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center, quiet = false) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
@@ -1814,6 +1823,8 @@ async function save(action, payload, beforeRender = () => {}) {
 
 
 
+const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
+
 async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
   app.unsaved.push(temp);
@@ -1831,9 +1842,11 @@ async function changeNow(id, edit, action, payload) {
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
 
-function askChangeNow(id, change, action, payload) {
-  const by = app.data.me.role;
-  return changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
+async function askChangeNow(id, change, action, payload) {
+  const by = app.data.me.role, first = !findNow(id).change;
+  const reply = await changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  if (first) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
+  return reply;
 }
 
 function answerNow(id, accept) {

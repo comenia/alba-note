@@ -1084,6 +1084,9 @@ function call(action, payload) {
   return job;
 }
 
+// 결과를 기다릴 필요가 없는 부탁
+const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
+
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center, quiet = false) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
@@ -1160,6 +1163,8 @@ async function save(action, payload, beforeRender = () => {}) {
 
 
 
+const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
+
 async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
   app.unsaved.push(temp);
@@ -1177,9 +1182,11 @@ async function changeNow(id, edit, action, payload) {
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
 
-function askChangeNow(id, change, action, payload) {
-  const by = app.data.me.role;
-  return changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
+async function askChangeNow(id, change, action, payload) {
+  const by = app.data.me.role, first = !findNow(id).change;
+  const reply = await changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  if (first) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
+  return reply;
 }
 
 function answerNow(id, accept) {

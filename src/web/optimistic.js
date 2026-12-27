@@ -1,8 +1,10 @@
 // 답을 기다리지 않고 화면을 먼저 바꾸는 근무 저장
 import { app } from './state.js';
-import { save } from './client.js';
+import { save, tell } from './client.js';
 import { render } from './render.js';
 import { addPending, changeShift } from './pending.js';
+
+const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
 
 export async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
@@ -21,9 +23,11 @@ async function changeNow(id, edit, action, payload) {
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
 
-export function askChangeNow(id, change, action, payload) {
-  const by = app.data.me.role;
-  return changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
+export async function askChangeNow(id, change, action, payload) {
+  const by = app.data.me.role, first = !findNow(id).change;
+  const reply = await changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  if (first) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
+  return reply;
 }
 
 export function answerNow(id, accept) {

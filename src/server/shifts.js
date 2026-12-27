@@ -40,11 +40,17 @@ function notifyOther(ctx, me, shift) {
   } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
 }
 
-function requestChange(ctx, me, shift, change) {
+function requestChange(ctx, me, shift, change, later) {
   need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
   bringBack(ctx, 'shifts', shift.id);
   ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
-  if (!shift.change) notifyOther(ctx, me, shift);
+  if (!shift.change && !later) notifyOther(ctx, me, shift);
+}
+
+// 메일은 1초쯤 걸려서, 앱이 요청을 저장한 뒤에 따로 부탁한다
+export function notifyChange(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  if (shift.change?.by === me.role) notifyOther(ctx, me, shift);
 }
 
 export function requestEdit(ctx, me, p) {
@@ -52,11 +58,11 @@ export function requestEdit(ctx, me, p) {
   const next = cleanShift(p);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
   needNoOverlap(ctx, shift.memberId, next, shift.id);
-  requestChange(ctx, me, shift, { kind: 'edit', ...next });
+  requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);
 }
 
 export function requestDelete(ctx, me, p) {
-  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' });
+  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' }, p.notifyLater);
 }
 
 export function answerChange(ctx, me, p) {

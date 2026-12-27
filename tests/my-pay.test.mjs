@@ -16,7 +16,7 @@ test('근무를 입력하면 저장 답을 기다리지 않고 급여가 바뀐�
 });
 test('명세서를 받은 뒤 근무가 늘면 받은 금액에 머물지 않고 새로 계산한다', () => {
   open([shift('a', '2026-12-01', '10:00')]);
-  app.data.payslips.push({ memberId: 'w', month: '2026-12', sentAt: '2026-12-20T03:00:00.000Z', net: 10000, slip: { month: '2026-12', name: '김민지', net: 10000, gross: 10000, deducted: 0, earnings: [], deductions: [], workDays: 1, workMin: 60 } });
+  app.data.payslips.push({ memberId: 'w', month: '2026-12', sentAt: '2026-12-20T03:00:00.000Z', net: 10000, slip: { month: '2026-12', name: '김민지', net: 10000, gross: 10000, deducted: 0, earnings: [], deductions: [], workDays: 1, workMin: 60, overtimeMin: 0, nightMin: 0 } });
   assert.match(myPayView(), /받은 명세서입니다/);
   app.data.shifts.push(shift('b', '2026-12-21', '11:00'));
   const view = myPayView();

@@ -61,6 +61,6 @@ export const FORMS = {
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
-  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday),
+  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on',
     rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
 };

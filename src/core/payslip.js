@@ -6,6 +6,7 @@ export function buildPayslip(member, pay, settings) {
   return {
     storeName: settings.storeName, month: pay.month, payday: paydayOf(pay.month, settings.payday),
     name: member.name, birth: member.birth, workDays: pay.workDays, workMin: pay.workMin,
+    ...(settings.fiveOrMore ? { fiveOrMore: true, overtimeMin: pay.overtimeMin, nightMin: pay.nightMin } : {}), // 5인 이상 매장만
     earnings: pay.earnings, deductions: pay.deductions, gross: pay.gross, deducted: pay.deducted, net: pay.net,
   };
 }
@@ -29,7 +30,8 @@ export function payslipHtml(slip) {
 <div style="font-size:14px">${esc(slip.name)} 님 실수령액</div></div>
 <div style="padding:8px 24px 24px">
 ${table('근무 정보', row('성명', slip.name) + (slip.birth ? row('생년월일', slip.birth) : '') + row('임금 지급일', slip.payday) +
-    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)))}
+    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)) +
+    (slip.fiveOrMore ? row('연장근로 / 야간근로', `${formatMinutes(slip.overtimeMin)} / ${formatMinutes(slip.nightMin)}`) : ''))}
 ${table('지급 내역', money(slip.earnings) + row('지급 합계', formatWon(slip.gross)))}
 ${table('공제 내역', (money(slip.deductions) || row('공제 없음', '0원')) + row('공제 합계', formatWon(slip.deducted)))}
 </div></div>`;

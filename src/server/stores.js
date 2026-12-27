@@ -13,7 +13,7 @@ export function signUpStore(ctx, p) {
     ctx.store.update('members', waiting.id, { name });
   } else {
     const storeId = ctx.newId();
-    ctx.store.insert('stores', { id: storeId, storeName, payday: 1, rates: {}, createdAt });
+    ctx.store.insert('stores', { id: storeId, storeName, fiveOrMore: false, payday: 1, rates: {}, createdAt });
     ctx.store.insert('members', { id: ctx.newId(), storeId, role: 'owner', name, email, status: 'invited', wages: [], weeklyMin: 0, deduction: 'none', createdAt });
   }
   sendDeviceCodes(ctx, email);

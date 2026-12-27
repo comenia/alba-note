@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computePay, wageOn } from '../src/core/payroll.js';
 import { deductionsFor } from '../src/core/deductions.js';
-import { shiftNet, shiftsOverlap } from '../src/core/shift-time.js';
+import { shiftNet, shiftNight, shiftsOverlap } from '../src/core/shift-time.js';
 import { weekStartOf, paydayOf, addMonths, isDate, readTime, isTimeComplete } from '../src/core/time.js';
 import { payslipHtml, buildPayslip } from '../src/core/payslip.js';
 
-const settings = { rates: {}, storeName: '매장', payday: 10 };
+const settings = { fiveOrMore: false, rates: {}, storeName: '매장', payday: 10 };
 const member = (x = {}) => ({ id: 'm', name: '민지', wages: [{ from: '2026-01-01', wage: 10320 }], weeklyMin: 0, deduction: 'none', ...x });
 const shift = (date, start, end, x = {}) => ({ memberId: 'm', date, start, end, ...x });
 const pay = (m, shifts, x = {}) => computePay({ member: m, shifts, settings, month: '2026-12', ...x });
@@ -15,6 +15,8 @@ const line = (p, label) => p.earnings.find((e) => e.label === label)?.amount ?? 
 test('분 단위 근무와 자정 넘김', () => {
   assert.equal(shiftNet(shift('2026-12-01', '09:07', '14:22')), 315);
   assert.equal(shiftNet(shift('2026-12-01', '20:00', '01:30')), 330);
+  assert.equal(shiftNight(shift('2026-12-01', '20:00', '01:30')), 210);
+  assert.equal(shiftNight(shift('2026-12-01', '05:00', '12:00')), 60);
 });
 test('겹친 근무 찾기', () => {
   assert.ok(shiftsOverlap(shift('', '09:00', '12:00'), shift('', '11:59', '13:00'), 0));
@@ -54,10 +56,18 @@ test('시급은 적용일부터 바뀐다', () => {
   assert.equal(wageOn(wages, '2026-12-31'), 10320);
   assert.equal(wageOn(wages, '2027-01-01'), 10700);
 });
-test('하루 8시간을 넘거나 밤에 일해도 기본급만 계산하고 명세서에 연장·야간 항목이 없다', () => {
-  const m = member(), result = pay(m, [shift('2026-12-08', '13:00', '23:00')]);
-  assert.equal(result.gross, 103200);
-  assert.doesNotMatch(payslipHtml(buildPayslip(m, result, settings)), /연장|야간|가산/);
+test('가산수당은 5인 이상일 때만', () => {
+  const s = [shift('2026-12-08', '13:00', '23:00')];
+  assert.equal(pay(member(), s).gross, 103200);
+  const five = pay(member(), s, { settings: { ...settings, fiveOrMore: true } });
+  assert.equal(line(five, '연장 가산수당'), 10320);
+  assert.equal(line(five, '야간 가산수당'), 5160);
+  assert.match(payslipHtml(buildPayslip(member(), five, { ...settings, fiveOrMore: true })), /연장근로.*2시간 \/ 1시간/);
+  assert.doesNotMatch(payslipHtml(buildPayslip(member(), pay(member(), s), settings)), /연장|야간|가산/);
+});
+test('주 40시간 초과 연장을 하루 초과와 겹쳐 세지 않는다', () => {
+  const s = ['07', '08', '09', '10', '11', '12'].map((d) => shift(`2026-12-${d}`, '09:00', '18:00'));
+  assert.equal(pay(member(), s).overtimeMin, 6 * 60 + 480);
 });
 test('승인을 기다리는 수정은 원래 시간으로 계산한다', () => {
   const p = pay(member(), [shift('2026-12-08', '09:00', '12:00', { change: { kind: 'edit', start: '08:00' } })]);

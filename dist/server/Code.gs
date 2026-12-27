@@ -1,7 +1,7 @@
 // ── src/server/schema.js ──
 // 저장하는 표와 칸. 글자 외의 값은 형식을 적어 두면 저장·읽기 때 바뀐다.
 const TABLES = {
-  stores: { id: 'text', storeName: 'text', payday: 'number', rates: 'json', createdAt: 'text' },
+  stores: { id: 'text', storeName: 'text', fiveOrMore: 'json', payday: 'number', rates: 'json', createdAt: 'text' },
   members: { id: 'text', storeId: 'text', role: 'text', name: 'text', email: 'text', phone: 'text', birth: 'text', bank: 'text', status: 'text', hiredOn: 'text', wages: 'json', weeklyMin: 'number', deduction: 'text', createdAt: 'text' },
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
@@ -300,7 +300,7 @@ function isTimeComplete(text) {
 }
 
 // ── src/core/shift-time.js ──
-// 근무 한 건의 길이와 겹침 계산
+// 근무 한 건의 길이와 야간 시간 계산
 
 
 const DAY = 1440;
@@ -316,6 +316,13 @@ function shiftSpan(shift) {
 // 출근부터 퇴근까지 전부 근무시간으로 본다
 function shiftNet(shift) {
   return shiftSpan(shift).gross;
+}
+
+// 22:00~06:00과 겹치는 분
+function shiftNight(shift) {
+  const { start, end } = shiftSpan(shift);
+  const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
+  return overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
 }
 
 function shiftsOverlap(a, b, dayGap) {
@@ -624,6 +631,7 @@ function cleanRates(input) {
 function saveSettings(ctx, me, p) {
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
+    fiveOrMore: Boolean(p.fiveOrMore),
     payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
     rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
   });
@@ -865,13 +873,14 @@ function cancelChange(ctx, me, p) {
 }
 
 // ── src/core/payroll.js ──
-// 알바생 한 명의 한 달 급여 계산: 기본급, 주휴수당, 추가 지급·공제
+// 알바생 한 명의 한 달 급여 계산: 기본급, 주휴수당, 가산수당, 추가 지급·공제
 
 
 
 
 
 const FULL_WEEK = 2400; // 주 40시간
+const FULL_DAY = 480; // 하루 8시간
 const HOLIDAY_MIN_WEEK = 900; // 주휴수당 기준 주 15시간
 
 // 그 날짜에 적용되는 시급과 시작일. 시급은 적용 시작일과 함께 쌓아 둔다.
@@ -889,17 +898,33 @@ function wagePeriod(wages, date, rates) {
 const wageOn = (wages, date, rates) => wagePeriod(wages, date, rates).wage;
 
 // 같은 시급끼리 분을 모아 금액과 계산식을 만든다. 1원 미만은 올린다.
-function wageLine(label, parts) {
+function wageLine(label, parts, rateNum = 1, rateDen = 1) {
   const byWage = new Map();
   for (const { wage, minutes } of parts) if (minutes > 0) byWage.set(wage, (byWage.get(wage) || 0) + minutes);
   let amount = 0, minutes = 0;
   const how = [];
   for (const [wage, min] of byWage) {
-    amount += Math.ceil((min * wage) / 60);
+    amount += Math.ceil((min * wage * rateNum) / (60 * rateDen));
     minutes += min;
-    how.push(`${formatWon(wage)} × ${formatMinutes(min)}`);
+    how.push(`${formatWon(wage)} × ${formatMinutes(min)}${rateDen === 1 ? '' : ` × ${rateNum / rateDen}`}`);
   }
   return { label, amount, minutes, how: how.join(' + ') };
+}
+
+// 하루 8시간·한 주 기준을 넘은 분을 날짜별로 나눈다
+function overtimeByDate(weekShifts, weekLimit) {
+  const byDate = new Map();
+  for (const s of weekShifts) byDate.set(s.date, (byDate.get(s.date) || 0) + shiftNet(s));
+  const result = new Map();
+  let regular = 0;
+  for (const date of [...byDate.keys()].sort()) {
+    const day = byDate.get(date);
+    const dayRegular = Math.min(day, FULL_DAY);
+    const allowed = Math.min(dayRegular, Math.max(0, weekLimit - regular));
+    regular += allowed;
+    result.set(date, day - allowed);
+  }
+  return result;
 }
 
 function groupByWeek(shifts) {
@@ -940,6 +965,16 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
   const holidays = listHolidayWeeks(wage, member, weeks, chosen, month);
   const earnings = [base, wageLine('주휴수당', holidays)];
 
+  let overtimeMin = 0, nightMin = 0;
+  const overtimeParts = [];
+  const weekLimit = member.weeklyMin > 0 ? Math.min(member.weeklyMin, FULL_WEEK) : FULL_WEEK;
+  for (const weekShifts of weeks.values())
+    for (const [date, minutes] of overtimeByDate(weekShifts, weekLimit))
+      if (date.startsWith(month)) { overtimeMin += minutes; overtimeParts.push({ wage: wage(date), minutes }); }
+  const nightParts = inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNight(s) }));
+  nightMin = nightParts.reduce((sum, p) => sum + p.minutes, 0);
+  if (settings.fiveOrMore) earnings.push(wageLine('연장 가산수당', overtimeParts, 1, 2), wageLine('야간 가산수당', nightParts, 1, 2));
+
   const extras = adjustments.filter((a) => a.memberId === member.id && a.month === month);
   for (const a of extras) if (a.amount > 0) earnings.push({ label: a.label, amount: a.amount, minutes: 0, how: '추가 지급' });
 
@@ -952,7 +987,7 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
   return {
     month, earnings: shown, deductions, gross, deducted, net: gross - deducted,
     workDays: new Set(inMonth.map((s) => s.date)).size,
-    workMin: base.minutes, holidays,
+    workMin: base.minutes, overtimeMin, nightMin, holidays,
     pending: inMonth.filter((s) => s.change).length,
   };
 }
@@ -966,6 +1001,7 @@ function buildPayslip(member, pay, settings) {
   return {
     storeName: settings.storeName, month: pay.month, payday: paydayOf(pay.month, settings.payday),
     name: member.name, birth: member.birth, workDays: pay.workDays, workMin: pay.workMin,
+    ...(settings.fiveOrMore ? { fiveOrMore: true, overtimeMin: pay.overtimeMin, nightMin: pay.nightMin } : {}), // 5인 이상 매장만
     earnings: pay.earnings, deductions: pay.deductions, gross: pay.gross, deducted: pay.deducted, net: pay.net,
   };
 }
@@ -989,7 +1025,8 @@ function payslipHtml(slip) {
 <div style="font-size:14px">${esc(slip.name)} 님 실수령액</div></div>
 <div style="padding:8px 24px 24px">
 ${table('근무 정보', row('성명', slip.name) + (slip.birth ? row('생년월일', slip.birth) : '') + row('임금 지급일', slip.payday) +
-    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)))}
+    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)) +
+    (slip.fiveOrMore ? row('연장근로 / 야간근로', `${formatMinutes(slip.overtimeMin)} / ${formatMinutes(slip.nightMin)}`) : ''))}
 ${table('지급 내역', money(slip.earnings) + row('지급 합계', formatWon(slip.gross)))}
 ${table('공제 내역', (money(slip.deductions) || row('공제 없음', '0원')) + row('공제 합계', formatWon(slip.deducted)))}
 </div></div>`;
@@ -1065,7 +1102,7 @@ function signUpStore(ctx, p) {
     ctx.store.update('members', waiting.id, { name });
   } else {
     const storeId = ctx.newId();
-    ctx.store.insert('stores', { id: storeId, storeName, payday: 1, rates: {}, createdAt });
+    ctx.store.insert('stores', { id: storeId, storeName, fiveOrMore: false, payday: 1, rates: {}, createdAt });
     ctx.store.insert('members', { id: ctx.newId(), storeId, role: 'owner', name, email, status: 'invited', wages: [], weeklyMin: 0, deduction: 'none', createdAt });
   }
   sendDeviceCodes(ctx, email);

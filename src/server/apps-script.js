@@ -4,45 +4,55 @@ import { issueCode } from './devices.js';
 import { APP_URL } from '../config.js';
 import { handleRequest } from './api.js';
 
+// 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
 function sheetStore() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   const cache = {};
+  const create = (table, keys) => {
+    const sheet = book.insertSheet(table);
+    sheet.getRange(1, 1, sheet.getMaxRows(), keys.length).setNumberFormat('@');
+    sheet.getRange(1, 1, 1, keys.length).setValues([keys]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  };
+  const addColumns = (sheet, header, keys) => {
+    const missing = keys.filter((k) => !header.includes(k));
+    if (!missing.length) return header;
+    const width = header.length + missing.length;
+    if (sheet.getMaxColumns() < width) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
+    sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+    return [...header, ...missing];
+  };
   const open = (table) => {
     if (cache[table]) return cache[table];
     const keys = Object.keys(TABLES[table]);
-    let sheet = book.getSheetByName(table);
-    if (!sheet) {
-      sheet = book.insertSheet(table);
-      sheet.getRange(1, 1, sheet.getMaxRows(), keys.length).setNumberFormat('@');
-      sheet.getRange(1, 1, 1, keys.length).setValues([keys]);
-      sheet.setFrozenRows(1);
-    }
-    const last = sheet.getLastRow();
-    const rows = last > 1 ? sheet.getRange(2, 1, last - 1, keys.length).getDisplayValues() : [];
-    return (cache[table] = { sheet, keys, rows });
+    const sheet = book.getSheetByName(table) || create(table, keys);
+    const [first, ...rows] = sheet.getDataRange().getDisplayValues();
+    const header = addColumns(sheet, first, keys);
+    return (cache[table] = { sheet, header, rows: rows.map((r) => header.map((_, i) => r[i] ?? '')) });
   };
-  const toCells = (table, row) => open(table).keys.map((k) => encodeCell(TABLES[table][k], row[k]));
-  const write = (t, index, cells) => t.sheet.getRange(index + 2, 1, 1, cells.length).setNumberFormat('@').setValues([cells]);
+  const write = (t, index) => t.sheet.getRange(index + 2, 1, 1, t.header.length).setNumberFormat('@').setValues([t.rows[index]]);
   const indexOf = (t, id) => {
-    const i = t.rows.findIndex((r) => r[0] === id);
+    const at = t.header.indexOf('id'), i = t.rows.findIndex((r) => r[at] === id);
     if (i < 0) throw new Error('row not found');
     return i;
   };
+  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && TABLES[table][k] ? encodeCell(TABLES[table][k], patch[k]) : cells[i] ?? ''));
   return {
     all: (table) => {
       const t = open(table);
-      return t.rows.map((r) => Object.fromEntries(t.keys.map((k, i) => [k, decodeCell(TABLES[table][k], r[i])])));
+      return t.rows.map((r) => Object.fromEntries(Object.entries(TABLES[table]).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
     },
     insert(table, row) {
-      const t = open(table), cells = toCells(table, row);
-      t.rows.push(cells);
+      const t = open(table);
+      t.rows.push(merge(table, t, [], row));
       if (t.rows.length + 1 > t.sheet.getMaxRows()) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 200);
-      write(t, t.rows.length - 1, cells);
+      write(t, t.rows.length - 1);
     },
     update(table, id, patch) {
       const t = open(table), i = indexOf(t, id);
-      t.rows[i] = t.keys.map((k, c) => (k in patch ? encodeCell(TABLES[table][k], patch[k]) : t.rows[i][c]));
-      write(t, i, t.rows[i]);
+      t.rows[i] = merge(table, t, t.rows[i], patch);
+      write(t, i);
     },
     remove(table, id) {
       const t = open(table), i = indexOf(t, id);
@@ -68,18 +78,18 @@ function appsScriptContext() {
   };
 }
 
-// 앱에서 오는 요청. 동시에 저장해도 섞이지 않게 한 번에 하나씩 처리한다.
+// 앱에서 오는 요청. 저장은 섞이지 않게 한 번에 하나씩 하고, 보기만 하는 요청은 기다리지 않는다.
 function doPost(e) {
   const reply = (body) => ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+  let request;
+  try { request = JSON.parse(e.postData.contents); } catch (error) { return reply({ ok: false, error: '요청을 읽지 못했습니다.' }); }
+  if (request && request.action === 'loadMonth') return reply(handleRequest(appsScriptContext(), request));
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return reply({ ok: false, error: '지금 사용이 많습니다. 다시 시도해 주세요.' });
   try {
-    const response = handleRequest(appsScriptContext(), JSON.parse(e.postData.contents));
+    const response = handleRequest(appsScriptContext(), request);
     SpreadsheetApp.flush();
     return reply(response);
-  } catch (error) {
-    console.error(error);
-    return reply({ ok: false, error: '요청을 읽지 못했습니다.' });
   } finally {
     lock.releaseLock();
   }

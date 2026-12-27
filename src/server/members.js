@@ -18,6 +18,7 @@ function cleanWorkTerms(p) {
 function needFreeEmail(ctx, email, exceptId) {
   need(!ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
 }
+const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
 const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
 
 function sendInvite(ctx, member) {
@@ -34,7 +35,7 @@ function sendInvite(ctx, member) {
 export function inviteMember(ctx, me, p) {
   const email = cleanEmail(p.email);
   needFreeEmail(ctx, email);
-  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), createdAt: new Date(ctx.now()).toISOString() };
+  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() };
   ctx.store.insert('members', member);
   return sendInvite(ctx, member);
 }
@@ -49,7 +50,7 @@ export function saveMember(ctx, me, p) {
   needFreeEmail(ctx, email, worker.id);
   const wage = cleanWage(p);
   const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
-  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), name: cleanName(p.name), email, wages });
+  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), ...cleanHiredOn(p), name: cleanName(p.name), email, wages });
 }
 
 // 기록은 남기고 접속만 막는다

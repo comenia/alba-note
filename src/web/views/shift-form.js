@@ -1,5 +1,5 @@
 // 근무 입력·수정 창
-import { app, isOwner, activeWorkers, memberOf } from '../state.js';
+import { app, isOwner, activeWorkers, memberOf, isHired, visibleShifts, todayText } from '../state.js';
 import { openSheet, field, select, val, $ } from '../ui.js';
 import { timeField } from '../time-input.js';
 import { formatMinutes, readTime } from '../../core/time.js';
@@ -9,7 +9,7 @@ import { timeText } from './calendar.js';
 // 이 알바생이 최근 쓴 시간대 3개
 function recentTimes(memberId) {
   const seen = new Map();
-  for (const s of app.data.shifts.filter((x) => x.memberId === memberId).sort((a, b) => (a.date > b.date ? -1 : 1))) if (!seen.has(timeText(s))) seen.set(timeText(s), s);
+  for (const s of visibleShifts().filter((x) => x.memberId === memberId).sort((a, b) => (a.date > b.date ? -1 : 1))) if (!seen.has(timeText(s))) seen.set(timeText(s), s);
   return [...seen.values()].slice(0, 3).map((s) => `<button type="button" data-do="useTime" data-start="${s.start}" data-end="${s.end}">${timeText(s)}</button>`).join('');
 }
 
@@ -23,12 +23,13 @@ export function updateRecentTimes() {
   if ($('#memberId') && $('#recent')) $('#recent').innerHTML = recentTimes($('#memberId').value);
 }
 
-export function openShiftForm(shift) {
-  const workers = activeWorkers();
-  if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>먼저 알바생을 초대해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
-  const memberId = shift?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
+// draft: 저장하지 못한 내용을 다시 보여 줄 때
+export function openShiftForm(shift, draft) {
+  const workers = activeWorkers().filter(isHired);
+  if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  const memberId = shift?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
-  const s = shift || { date: app.day, start: '', end: '', memo: '' };
+  const s = draft || shift || { date: app.day || (todayText().startsWith(app.month) ? todayText() : `${app.month}-01`), start: '', end: '', memo: '' };
   const locked = shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required ${val(s.date)}`)}

@@ -168,3 +168,27 @@ test('가입 코드가 없으면 매장을 만들 수 없고, 다시 뽑으면 �
   issueCode(w.ctx, { id: 'operator', storeId: '' }, 'signup');
   w.fails(/코드/, 'signUpStore', { ...form, code: w.signup });
 });
+test('입사일: 저장되고, 그 전 날짜 근무는 막는다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  const save = { ...w.terms, id: a.id, name: '민지', email: 'minji@a.com' };
+  w.ok('saveMember', { ...save, hiredOn: '2026-12-08' }, w.owner);
+  w.fails(/입사일/, 'addShift', { ...work, date: '2026-12-07' }, a.token);
+  w.ok('addShift', work, a.token);
+  w.ok('saveMember', save, w.owner);
+  assert.equal(w.ok('loadMonth', { month: '2026-12' }, a.token).me.hiredOn, '2026-12-08');
+});
+test('저장 답에 앞뒤 달까지 새 자료가 함께 온다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  const reply = handleRequest(w.ctx, { action: 'addShift', payload: { ...work, date: '2026-11-20' }, token: a.token, month: '2026-12' });
+  assert.deepEqual(reply.fresh.months, ['2026-10', '2026-11', '2026-12', '2027-01']);
+  assert.equal(reply.fresh.shifts.length, 1);
+  assert.ok(!JSON.stringify(reply.fresh).includes('tokenHash'));
+});
+test('홈 화면 앱으로 옮기는 코드는 한 번만 쓴다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  const { code } = w.ok('makeMoveCode', {}, a.token);
+  const { token } = w.ok('redeemMoveCode', { code });
+  w.ok('loadMonth', { month: '2026-12' }, token);
+  assert.ok(w.raw('loadMonth', { month: '2026-12' }, a.token).signedOut);
+  w.fails(/코드/, 'redeemMoveCode', { code });
+});

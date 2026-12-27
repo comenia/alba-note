@@ -37,8 +37,10 @@ export function toast(message, bad = false) {
   toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
 }
 
-export function setBusy(on) {
-  document.body.classList.toggle('busy', on);
+let busy = 0;
+export function setBusy(change) {
+  busy += change;
+  document.body.classList.toggle('busy', busy > 0);
 }
 
 export function field(id, label, attrs, hint = '') {

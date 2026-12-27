@@ -1,16 +1,17 @@
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
 import { UserError, need } from './validate.js';
-import { joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, disconnectDevice, memberByToken } from './devices.js';
+import { joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, disconnectDevice, memberByToken, makeMoveCode, redeemMoveCode } from './devices.js';
 import { inviteMember, reinviteMember, saveMember, leaveMember, saveProfile } from './members.js';
 import { addShift, requestEdit, requestDelete, answerChange, cancelChange } from './shifts.js';
 import { setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips } from './settlement.js';
 import { signUpStore } from './stores.js';
 import { scopeStore } from './store-scope.js';
 import { saveSettings } from './settings.js';
+import { isMonth } from '../core/time.js';
 import { loadMonth } from './load.js';
 
-const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice };
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
@@ -24,7 +25,11 @@ export function handleRequest(ctx, request) {
     if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
     need(run, '사용할 수 없는 기능입니다.');
-    return { ok: true, data: run({ ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) }, me, payload) ?? null };
+    const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };
+    const data = run(own, me, payload) ?? null;
+    // 저장한 뒤의 새 자료를 같은 답에 실어 다시 묻지 않게 한다
+    const after = isMonth(String(request.month)) && memberByToken(ctx, token);
+    return { ok: true, data, ...(after ? { fresh: loadMonth(own, after, { month: request.month }) } : {}) };
   } catch (error) {
     if (error instanceof UserError) return { ok: false, error: error.message };
     ctx.log(error);

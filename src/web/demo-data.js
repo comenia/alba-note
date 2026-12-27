@@ -10,9 +10,9 @@ const PEOPLE = [
 export function demoRows(today) {
   const month = today.slice(0, 7);
   const members = [{ id: 'boss', role: 'owner', name: '사장님', email: 'boss@example.com', status: 'active', wages: [], weeklyMin: 0, deduction: 'none' },
-    ...PEOPLE.map((p) => ({ id: p.id, role: 'worker', name: p.name, email: p.email, phone: '010-555-0100', birth: '2004-05-06', bank: '', status: 'active', wages: [{ from: '2026-01-01', wage: p.wage }], weeklyMin: p.weeklyMin, deduction: 'none' }))];
+    ...PEOPLE.map((p) => ({ id: p.id, role: 'worker', name: p.name, email: p.email, phone: '010-555-0100', birth: '2004-05-06', bank: '', status: 'active', hiredOn: p.id === 'w3' ? `${month}-01` : `${addMonths(month, -3)}-02`, wages: [{ from: '2026-01-01', wage: p.wage }], weeklyMin: p.weeklyMin, deduction: 'none' }))];
   const dates = [...monthDates(addMonths(month, -1)), ...monthDates(month)].filter((d) => d <= today);
-  const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, memo: '', createdBy: 'worker', change: null })));
+  const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date)) && (p.id !== 'w3' || date.startsWith(month))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, memo: '', createdBy: 'worker', change: null })));
   const last = (id) => shifts.filter((s) => s.memberId === id).pop();
   const ask = (s, by, end) => { s.change = { kind: 'edit', date: s.date, start: s.start, end, memo: '마감 정리', by }; };
   ask(last('w1'), 'worker', '14:40');

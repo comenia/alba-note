@@ -4,7 +4,7 @@ import { cleanEmail, cleanName, cleanProfile, cleanText, need } from './validate
 
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
-const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, device: HOUR / 6 };
+const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, move: HOUR * 24, device: HOUR / 6 };
 const OWNER_DEVICES = 3; // 사장은 폰·PC 등 3대, 알바생은 1대
 
 export function codeText(ctx, kind) {
@@ -55,6 +55,18 @@ export function joinWithInvite(ctx, p) {
   const member = ctx.store.all('members').find((m) => m.id === code.memberId && m.status !== 'left');
   need(member, '이 초대는 더 이상 쓸 수 없습니다.');
   ctx.store.update('members', member.id, { ...cleanProfile(p), name: cleanName(p.name), status: 'active' });
+  return registerDevice(ctx, member, p.label);
+}
+
+// 아이폰: 사파리에서 쓰던 사람이 홈 화면 앱으로 옮겨 갈 때 한 번 쓰는 코드
+export function makeMoveCode(ctx, me) {
+  return { code: issueCode(ctx, me, 'move') };
+}
+export function redeemMoveCode(ctx, p) {
+  const code = findCode(ctx, p.code, ['move']);
+  const member = ctx.store.all('members').find((m) => m.id === code.memberId && m.status === 'active');
+  need(member, '이 코드는 더 이상 쓸 수 없습니다.');
+  ctx.store.remove('codes', code.id);
   return registerDevice(ctx, member, p.label);
 }
 

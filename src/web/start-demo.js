@@ -7,7 +7,7 @@ import { handleRequest } from '../server/api.js';
 import { demoRows } from './demo-data.js';
 import { listen } from './events.js';
 import { render } from './render.js';
-import { run } from './client.js';
+import { refresh, run } from './client.js';
 import { $, openSheet, closeSheet } from './ui.js';
 
 const mails = [];
@@ -28,16 +28,16 @@ function startDemo() {
   function showPhone(key) {
     current = key;
     closeSheet();
-    Object.assign(app, { session: { token: phones[key].token }, data: null, tab: 'calendar', welcome: 'home' });
+    Object.assign(app, { session: { token: phones[key].token }, data: null, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
     drawBar(); render();
-    if (app.session.token) run(async () => {});
+    if (app.session.token) run(refresh);
   }
   $('#demo').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (b?.dataset.phone) showPhone(b.dataset.phone);
     else if (b) openSheet('보낸 메일', mails.map((m) => `<article class="mail"><strong>${esc(m.subject)}</strong><small>받는 사람 ${esc(m.to)}</small><div class="slip">${m.html}</div></article>`).join('') || '<p>아직 보낸 메일이 없습니다. 체험판에서는 실제로 발송되지 않습니다.</p>');
   });
-  Object.assign(app, { demo: true, demoSignupCode: issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'), day: todayText(), month: todayText().slice(0, 7) });
+  Object.assign(app, { demo: true, demoSignupCode: issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'), month: todayText().slice(0, 7) });
   app.saveSession = (session) => { app.session = session; phones[current].token = session.token; };
   app.send = async (request) => JSON.parse(JSON.stringify(handleRequest(ctx, JSON.parse(JSON.stringify(request)))));
   listen();

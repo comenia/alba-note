@@ -8,11 +8,12 @@ import { bundle } from '../scripts/bundle.mjs';
 function fakeSheet() {
   let rows = [], max = 1000;
   return {
+    rows: () => rows, getMaxColumns: () => 26, getDataRange: () => ({ getDisplayValues: () => rows.map((x) => [...x]) }),
     getMaxRows: () => max, getLastRow: () => rows.length, setFrozenRows() {}, insertRowsAfter(_, n) { max += n; },
     deleteRow(n) { assert.ok(n <= rows.length); rows.splice(n - 1, 1); max--; },
     getRange(r, c, h, w) {
       assert.ok(r + h - 1 <= max);
-      const range = { setNumberFormat: () => range, getDisplayValues: () => rows.slice(r - 1, r - 1 + h).map((x) => x.slice(0, w)), setValues(v) { v.forEach((cells, i) => { assert.ok(cells.every((x) => typeof x === 'string') && cells.length === w); rows[r - 1 + i] = [...cells]; }); return range; } };
+      const range = { setNumberFormat: () => range, getDisplayValues: () => rows.slice(r - 1, r - 1 + h).map((x) => x.slice(0, w)), setValues(v) { v.forEach((cells, i) => { assert.ok(cells.every((x) => typeof x === 'string') && cells.length === w); const row = (rows[r - 1 + i] ||= []); cells.forEach((x, k) => { row[c - 1 + k] = x; }); }); return range; } };
       return range;
     },
   };
@@ -37,8 +38,15 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   const invite = post('inviteMember', { name: '민지', email: 'm@m.com', wage: 10320, wageFrom: '2026-12-01', deduction: 'none' }, token);
   const worker = post('joinWithInvite', { code: invite.code, name: '민지', phone: '010-1' });
   post('addShift', { date: '2026-12-08', start: '09:00', end: '10:01' }, worker.token);
+  // 예전 시트처럼 칸을 빼도 다시 생기고 자료는 남는다
+  const old = sheets.members.rows(), at = old[0].indexOf('hiredOn');
+  old.forEach((row) => row.splice(at, 1));
+  sheets.shifts.rows().forEach((row, i) => row.splice(5, 0, i ? '30' : 'breakMin'));
   const data = post('loadMonth', { month: '2026-12' }, token);
   assert.equal(data.shifts[0].end, '10:01'); assert.equal(data.members[0].phone, '010-1');
   assert.ok(post('sendPayslips', { month: '2026-12', memberIds: [data.members[0].id] }, token).results[0].ok);
   assert.equal(mails.at(-1).name, '매장'); assert.ok(mails.at(-1).htmlBody.includes('10,492원'));
+  assert.equal(old[0].at(-1), 'hiredOn');
+  post('addShift', { date: '2026-12-09', start: '09:00', end: '10:00', memo: '메모' }, worker.token);
+  assert.equal(post('loadMonth', { month: '2026-12' }, token).shifts[1].memo, '메모');
 });

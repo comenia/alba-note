@@ -25,6 +25,7 @@ export function addShift(ctx, me, p) {
   const worker = findWorker(ctx, me.role === 'owner' ? p.memberId : me.id);
   need(worker.status !== 'left', '그만둔 알바생입니다.');
   const shift = cleanShift(p);
+  need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
 }

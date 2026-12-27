@@ -1,11 +1,11 @@
 // 달력 화면: 한 달 근무, 승인 대기, 고른 날의 근무
-import { app, isOwner, memberOf, memberColor, givenName, shiftsOn, payRows, todayText } from '../state.js';
+import { app, isOwner, memberOf, memberColor, givenName, shiftsOn, payRows, todayText, visibleShifts, isLoaded } from '../state.js';
 import { esc } from '../../core/html.js';
 import { monthDates, dayOfWeek, formatDay, formatMinutes, formatShort, formatWon } from '../../core/time.js';
 import { shiftNet } from '../../core/shift-time.js';
 
 function chip(shift) {
-  const waiting = shift.change ? ' waiting' : '';
+  const waiting = shift.change ? ' waiting' : shift.saving ? ' saving' : '';
   const label = isOwner() ? `<b>${esc(givenName(memberOf(shift.memberId)?.name || ''))}</b> ` : '';
   return `<span class="chip c${memberColor(shift.memberId)}${waiting}">${label}${formatShort(shiftNet(shift))}</span>`;
 }
@@ -39,18 +39,33 @@ function requestsBlock() {
   return `<section class="requests"><h2>${mine ? `승인할 수정 ${mine}건` : `승인 대기 ${list.length}건`}</h2><ul>${list.map(requestCard).join('')}</ul></section>`;
 }
 
-function dayPanel() {
-  const list = shiftsOn(app.day);
-  const rows = list.map((s) => `<li><button class="shift" data-do="editShift" data-id="${s.id}"><i class="dot c${memberColor(s.memberId)}"></i>
-    <span><strong>${isOwner() ? esc(memberOf(s.memberId)?.name) : timeText(s)}</strong><small>${isOwner() ? timeText(s) : ''}${s.memo ? ` ${esc(s.memo)}` : ''}${s.change ? '<br>수정 승인 대기' : ''}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`).join('');
-  return `<section class="panel"><h2>${formatDay(app.day)}</h2><ul>${rows || '<li class="empty">기록된 근무가 없습니다.</li>'}</ul>
-    <button class="primary big" data-do="newShift">근무 입력</button></section>`;
+function shiftRow(s, title, detail) {
+  const note = s.saving ? '저장 중' : s.change ? '수정 승인 대기' : '';
+  const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
+  return `<li><button class="shift" ${s.saving ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
+    <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`;
+}
+const newButton = (label) => `<button class="primary big" data-do="newShift">${label}</button>`;
+
+// 사장님: 평소에는 알바생별 총 시간, 날짜를 누르면 그날 근무
+function ownerPanel(rows) {
+  if (app.day) return `<section class="panel"><h2>${formatDay(app.day)}</h2><ul>${shiftsOn(app.day).map((s) => shiftRow(s, memberOf(s.memberId)?.name, timeText(s))).join('') || '<li class="empty">기록된 근무가 없습니다.</li>'}</ul>
+    <button class="big" data-do="closeDay">확인 완료</button>${newButton('근무 입력')}</section>`;
+  return `<section class="panel"><h2>알바생별 총 근무시간</h2><ul>${rows.map(({ member, pay }) => `<li class="total"><i class="dot c${memberColor(member.id)}"></i><span><strong>${esc(member.name)}</strong><small>${pay.workDays}일 근무</small></span><b>${formatMinutes(pay.workMin)}</b></li>`).join('') || '<li class="empty">이 달에 일하는 알바생이 없습니다.</li>'}</ul>${newButton('근무 입력')}</section>`;
+}
+
+// 알바생: 입력 버튼 아래에 이 달 근무 내역을 최근 날짜부터
+function workerPanel() {
+  const list = visibleShifts().filter((s) => s.date.startsWith(app.month)).sort((a, b) => (a.date + a.start > b.date + b.start ? -1 : 1));
+  return `<section class="panel">${newButton(app.day ? `${formatDay(app.day)} 근무 입력` : '근무 입력')}<h2 class="after">근무 내역</h2>
+    <ul>${list.map((s) => shiftRow(s, formatDay(s.date), timeText(s))).join('') || '<li class="empty">이 달에 기록된 근무가 없습니다.</li>'}</ul></section>`;
 }
 
 export function calendarView() {
-  const dates = monthDates(app.month), rows = payRows();
+  const dates = monthDates(app.month), rows = payRows(), ready = isLoaded();
   const minutes = rows.reduce((t, r) => t + r.pay.workMin, 0), net = rows.reduce((t, r) => t + r.pay.net, 0);
-  return `<div class="summary"><div><small>총 근무</small><strong>${formatMinutes(minutes)}</strong></div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small><strong>${formatWon(net)}</strong></div></div>
+  const wait = '<strong>불러오는 중</strong>';
+  return `<div class="summary"><div><small>총 근무</small>${ready ? `<strong>${formatMinutes(minutes)}</strong>` : wait}</div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small>${ready ? `<strong>${formatWon(net)}</strong>` : wait}</div></div>
     <div class="cols"><div>${requestsBlock()}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
-    <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${dayPanel()}</div>`;
+    <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${!ready ? '' : isOwner() ? ownerPanel(rows) : workerPanel()}</div>`;
 }

@@ -1,22 +1,23 @@
-// 한 달 화면에 필요한 자료를 한 번에 보낸다. 알바생에게는 본인 자료만 보낸다.
-import { monthRange } from '../core/time.js';
+// 고른 달과 앞 2달, 뒤 1달을 한 번에 보내 달력을 바로 넘길 수 있게 한다. 알바생에게는 본인 자료만 보낸다.
+import { addMonths, monthRange } from '../core/time.js';
 import { cleanMonth } from './validate.js';
 import { readSettings } from './settings.js';
 
 export function loadMonth(ctx, me, p) {
   const month = cleanMonth(p.month);
-  const { from, to } = monthRange(month);
+  const months = [-2, -1, 0, 1].map((n) => addMonths(month, n));
+  const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
   const shifts = ctx.store.all('shifts').filter(mine);
   return {
-    me, month, settings: readSettings(ctx),
+    me, month, months, settings: readSettings(ctx),
     members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
     devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
     requests: shifts.filter((s) => s.change),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
-    adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && a.month === month),
-    payslips: ctx.store.all('payslips').filter((s) => mine(s) && s.month === month),
+    adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
+    payslips: ctx.store.all('payslips').filter((s) => mine(s) && months.includes(s.month)),
   };
 }

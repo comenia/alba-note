@@ -1,6 +1,7 @@
 // 배포 파일 만들기: 구글 서버(Code.gs), 실제 앱(web/), 체험판(demo.html)
 import { mkdirSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { bundle } from './bundle.mjs';
+import { PENSION_LIMITS, RATES_BY_YEAR } from '../src/core/pay-rates.js';
 
 const read = (p) => readFileSync(p, 'utf8');
 const page = (title, head, demoBar, js) =>
@@ -15,6 +16,7 @@ const appHead = `<meta name="robots" content="noindex"><meta name="referrer" con
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="알바노트">
 <link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">`;
 writeFileSync('docs/index.html', page('알바노트', appHead, '', bundle('src/web/start-live.js')));
+writeFileSync('docs/rates.json', JSON.stringify({ years: RATES_BY_YEAR, pensionLimits: PENSION_LIMITS }, null, 1));
 cpSync('src/web/assets', 'docs', { recursive: true });
 writeFileSync('dist/demo.html', page('알바노트 체험판', '', '<div id="demo"></div>', bundle('src/web/start-demo.js')));
 console.log('dist 만들기 완료');

@@ -1,6 +1,7 @@
 // Google Apps Script 연결부: 시트에 저장하고 구글 계정으로 메일을 보낸다
 import { TABLES, columnsOf, isArchive, encodeCell, decodeCell } from './schema.js';
 import { issueCode } from './devices.js';
+import { addOfficialRates } from '../core/pay-rates.js';
 import { APP_URL } from '../config.js';
 import { handleRequest } from './api.js';
 import { archiveOldRows } from './archive.js';
@@ -86,8 +87,28 @@ function sheetStore() {
   };
 }
 
+// 앱 주소에 올려 둔 최신 최저임금과 요율을 받아 둔다. 실패하면 전에 받아 둔 것을 계속 쓴다.
+function fetchRates() {
+  try {
+    const text = UrlFetchApp.fetch(APP_URL + 'rates.json').getContentText();
+    JSON.parse(text);
+    PropertiesService.getScriptProperties().setProperty('rates', text);
+    return true;
+  } catch (error) {
+    console.error('요율을 받지 못했습니다. ' + error);
+    return false;
+  }
+}
+function useSavedRates() {
+  try {
+    const text = PropertiesService.getScriptProperties().getProperty('rates');
+    if (text) addOfficialRates(JSON.parse(text));
+  } catch (error) { console.error('받아 둔 요율을 읽지 못했습니다. ' + error); }
+}
+
 function appsScriptContext() {
   const hash = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+  useSavedRates();
   return {
     store: sheetStore(),
     appUrl: APP_URL,
@@ -130,7 +151,7 @@ function setup() {
   console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
 }
 
-// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업한 뒤, 지난 기록을 연도별 표로 옮긴다.
+// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업하고, 지난 기록을 연도별 표로 옮기고, 최신 최저시급을 받는다.
 // 백업에 실패하면 여기서 멈추므로 기록은 옮기지 않는다.
 function monthlyCare() {
   const lock = LockService.getScriptLock();
@@ -140,7 +161,8 @@ function monthlyCare() {
     const backup = SpreadsheetApp.getActiveSpreadsheet().copy('알바노트 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
     const moved = archiveOldRows(ctx);
     SpreadsheetApp.flush();
-    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건`);
+    const rates = fetchRates();
+    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건 / 최저시급 ${rates ? '받음' : '받지 못함'}`);
   } finally {
     lock.releaseLock();
   }

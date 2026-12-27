@@ -333,13 +333,10 @@ function disconnectDevice(ctx, me, p) {
   ctx.store.remove('devices', device.id);
 }
 
-// ── src/config.js ──
-// 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
-const SERVER_ID = 'AKfycbzF6B2a_1fhrWsQMccoU--Cm35azzhse-FwAJMlnMPQsLj9EsyL6INOYA-37Z1bjzdo'; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
-const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
-
 // ── src/core/pay-rates.js ──
-// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 여기에 한 줄 추가하거나 앱 설정에서 고친다.
+// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 정부 고시를 확인해 여기에 한 줄 추가한다.
+// 빌드하면 docs/rates.json으로도 나가고, 구글 서버가 매달 그 파일을 읽어 가므로 서버 코드를 바꾸지 않아도 된다.
+// 2027 최저임금 10,700원은 2026-08-05 확정 고시.
 // 2027 고용보험은 1.0% 인상안이 아직 공포 전이라 0.9%로 둔다(2026-12-27 확인).
 const RATES_BY_YEAR = {
   2026: { minWage: 10320, pension: 4.75, health: 3.595, care: 13.14, employment: 0.9 },
@@ -352,6 +349,23 @@ const PENSION_LIMITS = [
   { from: '2026-07', min: 410000, max: 6590000 },
 ];
 
+// 서버가 받아 온 요율을 더한다. 모양이 이상하거나 최저임금이 전해보다 낮거나 30% 넘게 오른 해부터는 쓰지 않는다.
+function addOfficialRates({ years = {}, pensionLimits = [] } = {}) {
+  for (const year of Object.keys(years).map(Number).sort((a, b) => a - b)) {
+    const next = years[year], before = RATES_BY_YEAR[year - 1];
+    if (!before) continue;
+    const percentsOk = ['pension', 'health', 'care', 'employment'].every((k) => typeof next[k] === 'number' && next[k] >= 0 && next[k] < 30);
+    if (!percentsOk || !Number.isInteger(next.minWage) || next.minWage < before.minWage || next.minWage > before.minWage * 1.3) return;
+    RATES_BY_YEAR[year] = next;
+  }
+  for (const l of pensionLimits) if (/^\d{4}-\d{2}$/.test(l.from) && l.min > 0 && l.max > l.min && !PENSION_LIMITS.some((p) => p.from >= l.from)) PENSION_LIMITS.push(l);
+}
+
+// 그해 최저임금. 고시를 확인하지 못했고 사장님도 적지 않은 해는 0
+function minWageOf(year, overrides = {}) {
+  return Math.max(RATES_BY_YEAR[year]?.minWage || 0, overrides?.[year]?.minWage || 0);
+}
+
 function ratesFor(year, overrides = {}) {
   const years = Object.keys(RATES_BY_YEAR).map(Number);
   const nearest = Math.max(Math.min(...years), Math.min(Number(year), Math.max(...years)));
@@ -362,6 +376,11 @@ function pensionBase(pay, month) {
   const limit = PENSION_LIMITS.filter((l) => l.from <= month).pop() || PENSION_LIMITS[0];
   return Math.min(limit.max, Math.max(limit.min, Math.floor(pay / 1000) * 1000));
 }
+
+// ── src/config.js ──
+// 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
+const SERVER_ID = 'AKfycbzF6B2a_1fhrWsQMccoU--Cm35azzhse-FwAJMlnMPQsLj9EsyL6INOYA-37Z1bjzdo'; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
+const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
 
 // ── src/core/deductions.js ──
 // 공제 방식별 공제 항목 계산 (원 단위, 10원 미만 버림)
@@ -406,6 +425,7 @@ function deductionsFor(type, pay, month, overrides) {
 // 매장 설정 읽기와 저장
 
 
+
 function readSettings(ctx) {
   const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
   return { ...settings, rates: settings.rates || {} };
@@ -418,7 +438,9 @@ function cleanRates(input) {
     need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
     values[key] = n;
   }
-  return { [cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.')]: values };
+  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
+  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
+  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
 }
 
 function saveSettings(ctx, me, p) {
@@ -649,16 +671,24 @@ function cancelChange(ctx, me, p) {
 
 
 
+
 const FULL_WEEK = 2400; // 주 40시간
 const FULL_DAY = 480; // 하루 8시간
 const HOLIDAY_MIN_WEEK = 900; // 주휴수당 기준 주 15시간
 
-// 그 날짜에 적용되는 시급. 시급은 적용 시작일과 함께 쌓아 둔다.
-function wageOn(wages, date) {
+// 그 날짜에 적용되는 시급과 시작일. 시급은 적용 시작일과 함께 쌓아 둔다.
+// 해가 바뀌어 새 최저임금보다 낮아지면 1월 1일 근무분부터 최저임금으로 올린다. 금액을 모르는 해에는 올리지 않는다.
+function wagePeriod(wages, date, rates) {
   const sorted = [...(wages || [])].sort((a, b) => (a.from < b.from ? -1 : 1));
-  const past = sorted.filter((w) => w.from <= date);
-  return Number((past.pop() || sorted[0] || { wage: 0 }).wage);
+  const set = sorted.filter((w) => w.from <= date).pop() || sorted[0] || { from: date, wage: 0 };
+  let now = { from: set.from, wage: Number(set.wage), raised: false };
+  for (let year = Number(set.from.slice(0, 4)) + 1; year <= Number(date.slice(0, 4)); year++) {
+    const min = minWageOf(year, rates);
+    if (min > now.wage) now = { from: `${year}-01-01`, wage: min, raised: true };
+  }
+  return now;
 }
+const wageOn = (wages, date, rates) => wagePeriod(wages, date, rates).wage;
 
 // 같은 시급끼리 분을 모아 금액과 계산식을 만든다. 1원 미만은 올린다.
 function wageLine(label, parts, rateNum = 1, rateDen = 1) {
@@ -701,7 +731,7 @@ function groupByWeek(shifts) {
 }
 
 // 주휴수당은 사장이 고른 주에만, 그 주 일요일이 속한 달에 준다
-function listHolidayWeeks(member, weeks, chosen, month) {
+function listHolidayWeeks(wage, member, weeks, chosen, month) {
   const list = [];
   for (const [start, shifts] of weeks) {
     const sunday = addDays(start, 6);
@@ -711,7 +741,7 @@ function listHolidayWeeks(member, weeks, chosen, month) {
     const eligible = worked > 0 && basis >= HOLIDAY_MIN_WEEK;
     const paid = eligible && chosen.has(start);
     const minutes = paid ? Math.round(Math.min(basis, FULL_WEEK) / 5) : 0;
-    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wageOn(member.wages, sunday) });
+    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wage(sunday) });
   }
   return list;
 }
@@ -720,12 +750,12 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
   const range = monthRange(month);
   const mine = shifts.filter((s) => s.memberId === member.id && s.date >= range.from && s.date <= range.to);
   const inMonth = mine.filter((s) => s.date.startsWith(month));
-  const wage = (date) => wageOn(member.wages, date);
+  const wage = (date) => wageOn(member.wages, date, settings.rates);
   const weeks = groupByWeek(mine);
 
   const base = wageLine('기본급', inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNet(s) })));
   const chosen = new Set(holidayWeeks.filter((w) => w.memberId === member.id).map((w) => w.weekStart));
-  const holidays = listHolidayWeeks(member, weeks, chosen, month);
+  const holidays = listHolidayWeeks(wage, member, weeks, chosen, month);
   const earnings = [base, wageLine('주휴수당', holidays)];
 
   let overtimeMin = 0, nightMin = 0;
@@ -961,6 +991,7 @@ function handleRequest(ctx, request) {
 
 
 
+
 // 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
 function sheetStore() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
@@ -1042,8 +1073,28 @@ function sheetStore() {
   };
 }
 
+// 앱 주소에 올려 둔 최신 최저임금과 요율을 받아 둔다. 실패하면 전에 받아 둔 것을 계속 쓴다.
+function fetchRates() {
+  try {
+    const text = UrlFetchApp.fetch(APP_URL + 'rates.json').getContentText();
+    JSON.parse(text);
+    PropertiesService.getScriptProperties().setProperty('rates', text);
+    return true;
+  } catch (error) {
+    console.error('요율을 받지 못했습니다. ' + error);
+    return false;
+  }
+}
+function useSavedRates() {
+  try {
+    const text = PropertiesService.getScriptProperties().getProperty('rates');
+    if (text) addOfficialRates(JSON.parse(text));
+  } catch (error) { console.error('받아 둔 요율을 읽지 못했습니다. ' + error); }
+}
+
 function appsScriptContext() {
   const hash = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+  useSavedRates();
   return {
     store: sheetStore(),
     appUrl: APP_URL,
@@ -1086,7 +1137,7 @@ function setup() {
   console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
 }
 
-// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업한 뒤, 지난 기록을 연도별 표로 옮긴다.
+// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업하고, 지난 기록을 연도별 표로 옮기고, 최신 최저시급을 받는다.
 // 백업에 실패하면 여기서 멈추므로 기록은 옮기지 않는다.
 function monthlyCare() {
   const lock = LockService.getScriptLock();
@@ -1096,7 +1147,8 @@ function monthlyCare() {
     const backup = SpreadsheetApp.getActiveSpreadsheet().copy('알바노트 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
     const moved = archiveOldRows(ctx);
     SpreadsheetApp.flush();
-    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건`);
+    const rates = fetchRates();
+    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건 / 최저시급 ${rates ? '받음' : '받지 못함'}`);
   } finally {
     lock.releaseLock();
   }

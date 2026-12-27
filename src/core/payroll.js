@@ -2,17 +2,25 @@
 import { addDays, weekStartOf, formatMinutes, formatWon, monthRange } from './time.js';
 import { shiftNet, shiftNight } from './shift-time.js';
 import { deductionsFor } from './deductions.js';
+import { minWageOf } from './pay-rates.js';
 
 const FULL_WEEK = 2400; // 주 40시간
 const FULL_DAY = 480; // 하루 8시간
 const HOLIDAY_MIN_WEEK = 900; // 주휴수당 기준 주 15시간
 
-// 그 날짜에 적용되는 시급. 시급은 적용 시작일과 함께 쌓아 둔다.
-export function wageOn(wages, date) {
+// 그 날짜에 적용되는 시급과 시작일. 시급은 적용 시작일과 함께 쌓아 둔다.
+// 해가 바뀌어 새 최저임금보다 낮아지면 1월 1일 근무분부터 최저임금으로 올린다. 금액을 모르는 해에는 올리지 않는다.
+export function wagePeriod(wages, date, rates) {
   const sorted = [...(wages || [])].sort((a, b) => (a.from < b.from ? -1 : 1));
-  const past = sorted.filter((w) => w.from <= date);
-  return Number((past.pop() || sorted[0] || { wage: 0 }).wage);
+  const set = sorted.filter((w) => w.from <= date).pop() || sorted[0] || { from: date, wage: 0 };
+  let now = { from: set.from, wage: Number(set.wage), raised: false };
+  for (let year = Number(set.from.slice(0, 4)) + 1; year <= Number(date.slice(0, 4)); year++) {
+    const min = minWageOf(year, rates);
+    if (min > now.wage) now = { from: `${year}-01-01`, wage: min, raised: true };
+  }
+  return now;
 }
+export const wageOn = (wages, date, rates) => wagePeriod(wages, date, rates).wage;
 
 // 같은 시급끼리 분을 모아 금액과 계산식을 만든다. 1원 미만은 올린다.
 function wageLine(label, parts, rateNum = 1, rateDen = 1) {
@@ -55,7 +63,7 @@ function groupByWeek(shifts) {
 }
 
 // 주휴수당은 사장이 고른 주에만, 그 주 일요일이 속한 달에 준다
-function listHolidayWeeks(member, weeks, chosen, month) {
+function listHolidayWeeks(wage, member, weeks, chosen, month) {
   const list = [];
   for (const [start, shifts] of weeks) {
     const sunday = addDays(start, 6);
@@ -65,7 +73,7 @@ function listHolidayWeeks(member, weeks, chosen, month) {
     const eligible = worked > 0 && basis >= HOLIDAY_MIN_WEEK;
     const paid = eligible && chosen.has(start);
     const minutes = paid ? Math.round(Math.min(basis, FULL_WEEK) / 5) : 0;
-    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wageOn(member.wages, sunday) });
+    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wage(sunday) });
   }
   return list;
 }
@@ -74,12 +82,12 @@ export function computePay({ member, shifts, holidayWeeks = [], adjustments = []
   const range = monthRange(month);
   const mine = shifts.filter((s) => s.memberId === member.id && s.date >= range.from && s.date <= range.to);
   const inMonth = mine.filter((s) => s.date.startsWith(month));
-  const wage = (date) => wageOn(member.wages, date);
+  const wage = (date) => wageOn(member.wages, date, settings.rates);
   const weeks = groupByWeek(mine);
 
   const base = wageLine('기본급', inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNet(s) })));
   const chosen = new Set(holidayWeeks.filter((w) => w.memberId === member.id).map((w) => w.weekStart));
-  const holidays = listHolidayWeeks(member, weeks, chosen, month);
+  const holidays = listHolidayWeeks(wage, member, weeks, chosen, month);
   const earnings = [base, wageLine('주휴수당', holidays)];
 
   let overtimeMin = 0, nightMin = 0;

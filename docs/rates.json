@@ -1,0 +1,30 @@
+{
+ "years": {
+  "2026": {
+   "minWage": 10320,
+   "pension": 4.75,
+   "health": 3.595,
+   "care": 13.14,
+   "employment": 0.9
+  },
+  "2027": {
+   "minWage": 10700,
+   "pension": 5,
+   "health": 3.595,
+   "care": 13.9,
+   "employment": 0.9
+  }
+ },
+ "pensionLimits": [
+  {
+   "from": "2025-07",
+   "min": 400000,
+   "max": 6370000
+  },
+  {
+   "from": "2026-07",
+   "min": 410000,
+   "max": 6590000
+  }
+ ]
+}

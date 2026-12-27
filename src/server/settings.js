@@ -1,4 +1,5 @@
 // 매장 설정 읽기와 저장
+import { ratesFor } from '../core/pay-rates.js';
 import { cleanInt, cleanName, need } from './validate.js';
 
 export function readSettings(ctx) {
@@ -13,7 +14,9 @@ function cleanRates(input) {
     need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
     values[key] = n;
   }
-  return { [cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.')]: values };
+  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
+  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
+  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
 }
 
 export function saveSettings(ctx, me, p) {

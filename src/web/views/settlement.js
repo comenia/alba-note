@@ -2,7 +2,7 @@
 import { app, isOwner, memberOf, memberColor, payRows, payOf, lastPayslip, todayText, isLoaded } from '../state.js';
 import { esc } from '../../core/html.js';
 import { formatWon, formatMinutes, formatMonth, formatDay, daysInMonth, paydayOf } from '../../core/time.js';
-import { ratesFor } from '../../core/pay-rates.js';
+import { minWageOf, ratesFor } from '../../core/pay-rates.js';
 import { wageOn } from '../../core/payroll.js';
 import { buildPayslip, payslipHtml } from '../../core/payslip.js';
 import { openSheet, field } from '../ui.js';
@@ -12,7 +12,7 @@ function sentLabel(memberId, pay) {
   if (!slip) return pay.gross > 0 ? '<em>미발송</em>' : '<em>근무 없음</em>';
   return slip.net === pay.net ? '<em class="ok">발송함</em>' : '<em class="warn">발송 뒤 금액 바뀜</em>';
 }
-const lowWage = (m) => wageOn(m.wages, `${app.month}-28`) < ratesFor(app.month.slice(0, 4), app.data.settings.rates).minWage;
+const lowWage = (m) => wageOn(m.wages, `${app.month}-28`, app.data.settings.rates) < ratesFor(app.month.slice(0, 4), app.data.settings.rates).minWage;
 
 // 급여일이 며칠이든 한 달(1일~말일) 근무분을 다음 달 급여일에 준다
 function periodText() {
@@ -26,10 +26,10 @@ const bankRow = (m) => `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록
 
 export function settlementView() {
   if (!isLoaded()) return loading;
-  const rows = payRows(), total = rows.reduce((t, r) => t + r.pay.net, 0);
+  const year = app.month.slice(0, 4), rows = payRows(), total = rows.reduce((t, r) => t + r.pay.net, 0);
   const payable = rows.filter((r) => r.pay.gross > 0);
   return `<div class="summary one"><div><small>지급할 알바비</small><strong>${formatWon(total)}</strong><small>${periodText()}</small></div></div>
-    <section class="page"><ul class="list">${rows.map(({ member, pay }) => `<li><button class="shift" data-do="openPay" data-id="${member.id}"><i class="dot c${memberColor(member.id)}"></i>
+    <section class="page">${minWageOf(year, app.data.settings.rates) ? '' : `<p class="note warn">${year}년 최저시급을 아직 확인하지 못해 이전 시급으로 계산했습니다. 정해진 금액은 설정에서 직접 적을 수도 있습니다.</p>`}<ul class="list">${rows.map(({ member, pay }) => `<li><button class="shift" data-do="openPay" data-id="${member.id}"><i class="dot c${memberColor(member.id)}"></i>
       <span><strong>${esc(member.name)}</strong><small>${pay.workDays}일, ${formatMinutes(pay.workMin)}${lowWage(member) ? ' · 시급이 최저임금보다 낮음' : ''}</small></span><span class="end"><b>${formatWon(pay.net)}</b>${sentLabel(member.id, pay)}</span></button>${bankRow(member)}</li>`).join('') || '<li class="empty">이 달에 정산할 알바생이 없습니다.</li>'}</ul>
     ${payable.length ? `<button class="primary big" data-do="sendAll">명세서 전체 발송 (${payable.length}명)</button>` : ''}</section>`;
 }

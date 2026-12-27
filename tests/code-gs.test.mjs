@@ -20,13 +20,16 @@ function fakeSheet(name) {
   };
 }
 test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => {
-  const sheets = {}, logs = [], mails = [], copies = [], triggers = [];
+  const sheets = {}, logs = [], mails = [], copies = [], triggers = [], props = {};
+  let ratesFile = '<html>404</html>';
   const text = (t) => ({ body: t, setMimeType() { return this; } });
   const env = vm.createContext({
     console: { log: (m) => logs.push(m), error: (m) => logs.push(m) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = fakeSheet(n)), getSheets: () => Object.values(sheets), copy: (n) => { copies.push([n, sheets.shifts.rows().length]); return { getName: () => n }; } }), flush() {} },
     Utilities: { DigestAlgorithm: {}, Charset: {}, getUuid: randomUUID, formatDate: () => '2026-12-27', computeDigest: (_, t) => [...createHash('sha256').update(t).digest()].map((b) => (b > 127 ? b - 256 : b)) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
+    UrlFetchApp: { fetch: (url) => { assert.ok(url.endsWith('/rates.json')); return { getContentText: () => ratesFile } } },
     ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), newTrigger: (n) => { const t = { getHandlerFunction: () => n, timeBased: () => t, onMonthDay: () => t, atHour: () => t, create: () => triggers.push(t) }; return t; } },
     ContentService: { MimeType: {}, createTextOutput: text },
     MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (m) => mails.push(m) },
@@ -56,7 +59,10 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   sheets.shifts.insertRowsAfter(0, 1200);
   const seeOld = () => post('loadMonth', { month: '2025-03' }, token).shifts.map((x) => JSON.stringify(x)).sort();
   const before = seeOld();
-  env.startMonthlyCare(); env.startMonthlyCare();
+  env.startMonthlyCare(); assert.equal(props.rates, undefined); // 받지 못해도 백업은 끝난다
+  ratesFile = JSON.stringify({ years: { 2028: { minWage: 11100, pension: 5, health: 3.6, care: 13.9, employment: 1 } } });
+  env.startMonthlyCare();
+  post('loadMonth', { month: '2026-12' }, token); assert.equal(vm.runInContext('minWageOf(2028)', env), 11100);
   assert.equal(triggers.length, 1); assert.deepEqual(copies.map((c) => c[1]), [1203, 3]);
   assert.equal(sheets.shifts_2024.rows().length, 601); assert.equal(sheets.shifts_2025.rows().length, 601);
   assert.equal(before.length, 600); assert.deepEqual(seeOld(), before);

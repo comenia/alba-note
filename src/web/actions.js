@@ -72,7 +72,7 @@ export const ACTIONS = {
     if (invite) openInviteResult(invite);
   },
   leave: async (d) => {
-    if (await askConfirm(`${esc(memberOf(d.id).name)} 님을 그만둠으로 처리할까요? 근무 기록은 남고 앱 접속은 끊깁니다.`, '처리하기') && await run(() => save('leaveMember', { id: d.id }), '처리했습니다.')) closeSheet();
+    if (await askConfirm(`${esc(memberOf(d.id).name)} 님을 퇴사 처리할까요? 근무 기록은 남고 앱 접속은 끊깁니다.`, '처리하기') && await run(() => save('leaveMember', { id: d.id }), '처리했습니다.')) closeSheet();
   },
   disconnect: (d) => run(() => save('disconnectDevice', { id: d.id }), '연결을 끊었습니다.'),
   copy: (d) => copyText(d.text),

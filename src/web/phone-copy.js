@@ -2,7 +2,7 @@
 // 이메일, 전화번호, 생년월일, 계좌, 명세서 내용은 남기지 않는다.
 const COPY = 'alba-note-data';
 
-const forCalendar = ({ id, role, name, status, hiredOn, wages, weeklyMin, deduction }) => ({ id, role, name, status, hiredOn, wages, weeklyMin, deduction });
+const forCalendar = ({ id, role, name, status, hiredOn, createdAt, wages, weeklyMin, deduction }) => ({ id, role, name, status, hiredOn, createdAt, wages, weeklyMin, deduction });
 
 export function withoutPrivate(data) {
   return {

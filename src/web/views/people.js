@@ -1,5 +1,5 @@
 // 알바생 목록, 초대, 정보 수정, 내 정보
-import { app, activeWorkers, isHired, memberColor, memberOf } from '../state.js';
+import { app, activeWorkers, hiredOnOf, isHired, memberColor, memberOf } from '../state.js';
 import { esc } from '../../core/html.js';
 import { formatMonth, formatWon } from '../../core/time.js';
 import { wageOn } from '../../core/payroll.js';
@@ -10,7 +10,7 @@ import { installButton } from '../install.js';
 import { openSheet, field, select, val } from '../ui.js';
 
 const personRow = (m) => `<li><button class="shift" data-do="openMember" data-id="${m.id}"><i class="dot c${memberColor(m.id)}"></i>
-    <span><strong>${esc(m.name)}</strong><small>${m.hiredOn ? `${m.hiredOn} 입사` : '입사일 없음'}</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wageOn(m.wages, todayText()))}</b><em>${m.status === 'invited' ? '초대 보냄' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
+    <span><strong>${esc(m.name)}</strong><small>${hiredOnOf(m)} 입사</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wageOn(m.wages, todayText()))}</b><em>${m.status === 'invited' ? '초대 보냄' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
 
 // 고른 달까지 입사한 사람만 보여 주고, 그 뒤 입사자는 따로 모은다
 export function peopleView() {
@@ -25,7 +25,7 @@ function termsFields(m) {
   const from = m ? [...m.wages].sort((a, b) => (a.from < b.from ? -1 : 1)).filter((w) => w.from <= todayText()).pop()?.from || m.wages[0].from : `${todayText().slice(0, 7)}-01`;
   const min = ratesFor(todayText().slice(0, 4), app.data.settings.rates).minWage;
   const history = m && m.wages.length > 1 ? ` 이력: ${m.wages.map((w) => `${w.from} ${formatWon(w.wage)}`).join(', ')}` : '';
-  return `${field('hiredOn', '입사일', `type="date" ${m ? '' : 'required'} ${val(m ? m.hiredOn : todayText())}`, '입사한 달부터 정산과 월별 목록에 나옵니다.')}
+  return `${field('hiredOn', '입사일', `type="date" required ${val(m ? hiredOnOf(m) : todayText())}`, '처음 초대한 날이 자동으로 들어갑니다. 실제 입사일과 다르면 고쳐 주세요. 이 날보다 앞선 근무는 새로 입력할 수 없습니다.')}
     <div class="pair">${field('wage', '시급 (원)', `type="number" inputmode="numeric" min="1" required ${val(now || min)}`)}${field('wageFrom', '적용 시작일', `type="date" required ${val(from)}`)}</div>
     <p class="note">시급을 올릴 때는 적용 시작일도 바꾸세요. 그 전 근무는 이전 시급으로 계산합니다.${history}</p>
     ${field('weeklyHours', '계약한 주 근무시간 (선택)', `type="number" inputmode="decimal" min="0" max="52" step="0.5" ${val(m?.weeklyMin ? m.weeklyMin / 60 : '')}`, '주휴수당을 줄 때 계산 기준이 됩니다. 비워 두면 실제 근무시간으로 계산합니다.')}
@@ -47,7 +47,7 @@ export function openMemberForm(id) {
   openSheet(m.name, `<form data-form="member" data-id="${id}">${personFields(m)}${termsFields(m)}<button class="primary big">저장</button></form>
     <h3>연결된 폰</h3><p>${device ? `${esc(device.label || '이름 없는 폰')}, ${device.createdAt.slice(0, 10)} 등록` : '아직 연결된 폰이 없습니다.'}</p>
     <button class="big" data-do="reinvite" data-id="${id}">${device ? '새 폰 연결 링크 보내기' : '초대 다시 보내기'}</button>
-    <button class="plain danger" data-do="leave" data-id="${id}">그만둠 처리</button>`);
+    <button class="plain danger" data-do="leave" data-id="${id}">퇴사 처리</button>`);
 }
 
 export function myInfoView() {

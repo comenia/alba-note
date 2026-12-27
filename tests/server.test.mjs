@@ -189,6 +189,46 @@ test('홈 화면 앱으로 옮기는 코드는 한 번만 쓴다', () => {
   const { code } = w.ok('makeMoveCode', {}, a.token);
   const { token } = w.ok('redeemMoveCode', { code });
   w.ok('loadMonth', { month: '2026-12' }, token);
-  assert.ok(w.raw('loadMonth', { month: '2026-12' }, a.token).signedOut);
+  w.ok('loadMonth', { month: '2026-12' }, a.token);
   w.fails(/코드/, 'redeemMoveCode', { code });
+});
+test('초대 링크로는 저장된 개인정보가 보이지 않는다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  assert.deepEqual(w.ok('inviteInfo', { code: a.code }), { used: true });
+  w.wait(1000);
+  const { code } = w.ok('reinviteMember', { id: a.id }, w.owner);
+  const info = w.ok('inviteInfo', { code: ` ${code.toLowerCase()} ` });
+  assert.deepEqual(Object.keys(info).sort(), ['email', 'hasProfile', 'name', 'storeName']);
+  assert.equal(info.email, 'mi***@a.com');
+});
+test('초대는 한 번만 쓰고, 다시 등록할 때 빈칸은 기존 값을 지우지 않는다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  w.fails(/이미 등록/, 'joinWithInvite', { code: a.code, name: '남' });
+  w.ok('loadMonth', { month: '2026-12' }, a.token);
+  w.wait(1000);
+  const { code } = w.ok('reinviteMember', { id: a.id }, w.owner);
+  const { token } = w.ok('joinWithInvite', { code, name: '민지', phone: '', birth: '', bank: '새 계좌' });
+  const { me } = w.ok('loadMonth', { month: '2026-12' }, token);
+  assert.deepEqual([me.phone, me.birth, me.bank], ['010-1234-5678', '2004-05-06', '새 계좌']);
+  w.fails(/이미 등록/, 'joinWithInvite', { code, name: '남' });
+});
+test('예전 서버에서 이미 쓴 초대도 새 서버에서는 막힌다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  const code = w.ctx.store.all('codes').find((c) => c.kind === 'invite');
+  w.ctx.store.update('codes', code.id, { tries: 0, createdAt: '2026-12-27T02:00:00.000Z' });
+  w.fails(/이미 등록/, 'joinWithInvite', { code: a.code, name: '남' });
+});
+test('폰을 바꾸면 이전 연결은 모두 끊긴다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  const moved = w.ok('redeemMoveCode', { code: w.ok('makeMoveCode', {}, a.token).code }).token;
+  w.ok('requestDeviceCode', { email: 'minji@a.com' });
+  w.ok('connectDevice', { email: 'minji@a.com', code: w.mails.at(-1).html.match(/>(\d{6})</)[1] });
+  for (const t of [a.token, moved]) assert.ok(w.raw('loadMonth', { month: '2026-12' }, t).signedOut);
+});
+test('코드를 다른 칸에 넣으면 어디에 넣을지 알려 준다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com');
+  w.fails(/사장님 가입 코드/, 'inviteInfo', { code: w.signup });
+  w.fails(/알바생 초대 코드/, 'signUpStore', { code: a.code, name: 'x', email: 'x@x.com', storeName: 'x' });
+  w.wait(8 * 86400000);
+  w.fails(/기간이 지난/, 'inviteInfo', { code: a.code });
 });

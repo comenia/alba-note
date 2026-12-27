@@ -22,7 +22,7 @@ export function handleRequest(ctx, request) {
     const open = pick(PUBLIC_ACTIONS, action);
     if (open) return { ok: true, data: open(ctx, payload) ?? null };
     const me = memberByToken(ctx, token);
-    if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
+    if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
     need(run, '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };

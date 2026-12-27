@@ -27,7 +27,7 @@ function sendInvite(ctx, member) {
   const store = readSettings(ctx).storeName;
   let mailed = true;
   try {
-    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안 사용 가능)</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
   } catch (error) { mailed = false; }
   return { link, code, mailed };
 }

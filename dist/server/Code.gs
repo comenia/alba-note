@@ -193,7 +193,7 @@ function cleanShift(p) {
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
 const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, move: HOUR * 24, device: HOUR / 6 };
-const OWNER_DEVICES = 3; // 사장은 폰·PC 등 3대, 알바생은 1대
+const MAX_DEVICES = 3; // 아이폰은 카카오톡·사파리·홈 화면 앱이 따로 등록되므로 한 사람이 3곳까지 연결한다
 
 function codeText(ctx, kind) {
   const letters = kind === 'device' ? '0123456789' : CODE_LETTERS;
@@ -213,9 +213,10 @@ function issueCode(ctx, member, kind) {
 
 const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
 
-function registerDevice(ctx, member, label) {
+// alone: 폰을 바꾼 알바생은 새 폰만 남기고 이전 연결을 모두 끊는다
+function registerDevice(ctx, member, label, alone = false) {
   const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
-  const keep = member.role === 'owner' ? OWNER_DEVICES - 1 : 0;
+  const keep = alone ? 0 : MAX_DEVICES - 1;
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
   const token = ctx.newId() + ctx.newId();
   ctx.store.insert('devices', { id: ctx.newId(), memberId: member.id, storeId: member.storeId, tokenHash: ctx.hash(token), label: cleanText(label, 40), createdAt: new Date(ctx.now()).toISOString() });
@@ -230,19 +231,38 @@ function memberByToken(ctx, token) {
   return member ? { ...member, deviceId: device.id } : null;
 }
 
+// 코드를 다른 칸에 넣었을 때의 안내
+const WRONG_PLACE = {
+  signup: '사장님 가입 코드입니다. 처음 화면의 "사장님 가입"에 넣어 주세요.',
+  invite: '알바생 초대 코드입니다. 처음 화면의 "초대 코드로 시작하기"에 넣어 주세요.',
+};
+
 function findCode(ctx, text, kinds) {
-  const codeHash = ctx.hash(String(text ?? '').trim().toUpperCase());
-  const code = ctx.store.all('codes').find((c) => c.codeHash === codeHash && kinds.includes(c.kind) && isLive(ctx, c));
-  need(code, '코드가 맞지 않거나 기간이 지났습니다. 새 코드를 받아 주세요.');
+  const codeHash = ctx.hash(String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  const found = ctx.store.all('codes').filter((c) => c.codeHash === codeHash);
+  const code = found.find((c) => kinds.includes(c.kind) && isLive(ctx, c));
+  if (!code && found.length) need(kinds.includes(found[0].kind), WRONG_PLACE[found[0].kind] || '다른 곳에 쓰는 코드입니다.');
+  need(code || !found.length, '기간이 지난 코드입니다. 새 코드를 받아 주세요.');
+  need(code, '코드가 맞지 않습니다. 새 코드를 받았다면 마지막에 받은 코드를 넣어 주세요.');
   return code;
 }
 
-// 초대 코드는 7일 동안 다시 쓸 수 있다. 아이폰은 홈 화면 앱이 사파리와 저장 공간을 따로 써서 두 번 등록해야 하기 때문.
-function joinWithInvite(ctx, p) {
-  const code = findCode(ctx, p.code, ['invite']);
+// 초대 링크는 한 번만 등록에 쓸 수 있다. 등록 뒤 링크를 받은 다른 사람이 자리를 차지하지 못하게 한다.
+function readInvite(ctx, text) {
+  const code = findCode(ctx, text, ['invite']);
   const member = ctx.store.all('members').find((m) => m.id === code.memberId && m.status !== 'left');
   need(member, '이 초대는 더 이상 쓸 수 없습니다.');
-  ctx.store.update('members', member.id, { ...cleanProfile(p), name: cleanName(p.name), status: 'active' });
+  const used = code.tries > 0 || ctx.store.all('devices').some((d) => d.memberId === member.id && d.createdAt > code.createdAt);
+  return { code, member, used };
+}
+
+function joinWithInvite(ctx, p) {
+  const { code, member, used } = readInvite(ctx, p.code);
+  need(!used, '이미 등록에 쓴 초대입니다. "폰을 바꿨어요"에서 이메일로 연결해 주세요.');
+  // 비워 둔 칸은 저장된 값을 그대로 둔다
+  const filled = Object.fromEntries(Object.entries(cleanProfile(p)).filter(([, value]) => value));
+  ctx.store.update('members', member.id, { ...filled, name: cleanName(p.name), status: 'active' });
+  ctx.store.update('codes', code.id, { tries: 1 });
   return registerDevice(ctx, member, p.label);
 }
 
@@ -258,12 +278,12 @@ function redeemMoveCode(ctx, p) {
   return registerDevice(ctx, member, p.label);
 }
 
+// 링크를 가진 누구나 볼 수 있으므로 전화번호, 생년월일, 계좌는 보내지 않는다
 function inviteInfo(ctx, p) {
-  const code = findCode(ctx, p.code, ['invite']);
-  const m = ctx.store.all('members').find((x) => x.id === code.memberId && x.status !== 'left');
-  need(m, '이 초대는 더 이상 쓸 수 없습니다.');
-  const store = ctx.store.all('stores').find((x) => x.id === m.storeId);
-  return { storeName: store.storeName, name: m.name, email: m.email, phone: m.phone, birth: m.birth, bank: m.bank };
+  const { member, used } = readInvite(ctx, p.code);
+  if (used) return { used: true };
+  const store = ctx.store.all('stores').find((x) => x.id === member.storeId);
+  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^(..?)[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
 }
 
 // 번호를 받을 수 있는 사람: 등록을 마친 사람과, 가입 확인 중인 사장님
@@ -300,7 +320,7 @@ function connectDevice(ctx, p) {
   const member = members.find((m) => m.id === match.memberId);
   for (const c of codes) if (c.memberId === member.id) ctx.store.update('codes', c.id, { tries: 5 });
   if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
-  return registerDevice(ctx, member, p.label);
+  return registerDevice(ctx, member, p.label, member.role === 'worker');
 }
 
 function disconnectDevice(ctx, me, p) {
@@ -436,7 +456,7 @@ function sendInvite(ctx, member) {
   const store = readSettings(ctx).storeName;
   let mailed = true;
   try {
-    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안 사용 가능)</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
   } catch (error) { mailed = false; }
   return { link, code, mailed };
 }
@@ -845,7 +865,7 @@ function handleRequest(ctx, request) {
     const open = pick(PUBLIC_ACTIONS, action);
     if (open) return { ok: true, data: open(ctx, payload) ?? null };
     const me = memberByToken(ctx, token);
-    if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
+    if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
     need(run, '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };

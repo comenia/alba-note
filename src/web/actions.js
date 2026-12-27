@@ -31,6 +31,7 @@ async function sendTo(ids, message) {
 export const ACTIONS = {
   closeSheet,
   reload: () => run(refresh),
+  registerHere: () => { app.registerHere = true; render(); },
   welcome: (d) => { app.welcome = d.to; render(); },
   tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
   pickDay: (d) => {

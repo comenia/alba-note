@@ -39,7 +39,7 @@ export function openInviteForm() {
     ${termsFields(null)}<button class="primary big">초대 보내기</button></form>`);
 }
 export function openInviteResult(invite) {
-  openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다.' : '메일을 보내지 못했습니다. 아래 링크를 직접 전해 주세요.'}</p>
+  openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다. 한 번만 쓸 수 있으니 본인에게만 보내 주세요.' : '메일을 보내지 못했습니다. 아래 링크를 본인에게만 직접 전해 주세요.'}</p>
     ${field('invite-link', '초대 링크', `readonly ${val(invite.link)}`)}<p>초대 코드 <b class="code">${esc(invite.code)}</b></p><button class="primary big" data-do="copy" data-text="${esc(invite.link)}">링크 복사</button>`);
 }
 export function openMemberForm(id) {

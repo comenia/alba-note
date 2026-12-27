@@ -64,6 +64,7 @@ nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:center;
 nav button{flex:1;max-width:160px;background:none;color:var(--mute);min-height:52px}nav [aria-current]{color:var(--link);background:var(--soft);font-weight:700}
 
 .guide{background:var(--soft);border-radius:14px;padding:16px;margin-bottom:20px}.guide ol{margin:8px 0;padding-left:22px}.guide .code{color:var(--link)}.button{display:block;text-align:center;background:var(--navy);color:var(--on-navy);border-radius:10px;padding:13px;margin-top:12px;font-weight:600;text-decoration:none}
+#problem:empty{display:none}#problem{background:light-dark(#fde8e6,#4a1c19);color:var(--red);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-weight:600}.guide+.plain{width:100%}
 .welcome{max-width:440px;margin:auto;padding:48px 20px}.welcome h1{font-size:34px;margin-bottom:12px}
 .mark{display:grid;grid-template-columns:repeat(3,18px);gap:6px;padding:26px 14px 14px;width:max-content;background:var(--navy);border-radius:16px;margin-bottom:20px}.mark i{height:18px;border-radius:5px;background:#fff}.mark i:nth-child(2),.mark i:nth-child(4){background:#7fb0ff}
 dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{background:#0a122599}
@@ -507,7 +508,7 @@ function cleanShift(p) {
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
 const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, move: HOUR * 24, device: HOUR / 6 };
-const OWNER_DEVICES = 3; // 사장은 폰·PC 등 3대, 알바생은 1대
+const MAX_DEVICES = 3; // 아이폰은 카카오톡·사파리·홈 화면 앱이 따로 등록되므로 한 사람이 3곳까지 연결한다
 
 function codeText(ctx, kind) {
   const letters = kind === 'device' ? '0123456789' : CODE_LETTERS;
@@ -527,9 +528,10 @@ function issueCode(ctx, member, kind) {
 
 const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
 
-function registerDevice(ctx, member, label) {
+// alone: 폰을 바꾼 알바생은 새 폰만 남기고 이전 연결을 모두 끊는다
+function registerDevice(ctx, member, label, alone = false) {
   const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
-  const keep = member.role === 'owner' ? OWNER_DEVICES - 1 : 0;
+  const keep = alone ? 0 : MAX_DEVICES - 1;
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
   const token = ctx.newId() + ctx.newId();
   ctx.store.insert('devices', { id: ctx.newId(), memberId: member.id, storeId: member.storeId, tokenHash: ctx.hash(token), label: cleanText(label, 40), createdAt: new Date(ctx.now()).toISOString() });
@@ -544,19 +546,38 @@ function memberByToken(ctx, token) {
   return member ? { ...member, deviceId: device.id } : null;
 }
 
+// 코드를 다른 칸에 넣었을 때의 안내
+const WRONG_PLACE = {
+  signup: '사장님 가입 코드입니다. 처음 화면의 "사장님 가입"에 넣어 주세요.',
+  invite: '알바생 초대 코드입니다. 처음 화면의 "초대 코드로 시작하기"에 넣어 주세요.',
+};
+
 function findCode(ctx, text, kinds) {
-  const codeHash = ctx.hash(String(text ?? '').trim().toUpperCase());
-  const code = ctx.store.all('codes').find((c) => c.codeHash === codeHash && kinds.includes(c.kind) && isLive(ctx, c));
-  need(code, '코드가 맞지 않거나 기간이 지났습니다. 새 코드를 받아 주세요.');
+  const codeHash = ctx.hash(String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  const found = ctx.store.all('codes').filter((c) => c.codeHash === codeHash);
+  const code = found.find((c) => kinds.includes(c.kind) && isLive(ctx, c));
+  if (!code && found.length) need(kinds.includes(found[0].kind), WRONG_PLACE[found[0].kind] || '다른 곳에 쓰는 코드입니다.');
+  need(code || !found.length, '기간이 지난 코드입니다. 새 코드를 받아 주세요.');
+  need(code, '코드가 맞지 않습니다. 새 코드를 받았다면 마지막에 받은 코드를 넣어 주세요.');
   return code;
 }
 
-// 초대 코드는 7일 동안 다시 쓸 수 있다. 아이폰은 홈 화면 앱이 사파리와 저장 공간을 따로 써서 두 번 등록해야 하기 때문.
-function joinWithInvite(ctx, p) {
-  const code = findCode(ctx, p.code, ['invite']);
+// 초대 링크는 한 번만 등록에 쓸 수 있다. 등록 뒤 링크를 받은 다른 사람이 자리를 차지하지 못하게 한다.
+function readInvite(ctx, text) {
+  const code = findCode(ctx, text, ['invite']);
   const member = ctx.store.all('members').find((m) => m.id === code.memberId && m.status !== 'left');
   need(member, '이 초대는 더 이상 쓸 수 없습니다.');
-  ctx.store.update('members', member.id, { ...cleanProfile(p), name: cleanName(p.name), status: 'active' });
+  const used = code.tries > 0 || ctx.store.all('devices').some((d) => d.memberId === member.id && d.createdAt > code.createdAt);
+  return { code, member, used };
+}
+
+function joinWithInvite(ctx, p) {
+  const { code, member, used } = readInvite(ctx, p.code);
+  need(!used, '이미 등록에 쓴 초대입니다. "폰을 바꿨어요"에서 이메일로 연결해 주세요.');
+  // 비워 둔 칸은 저장된 값을 그대로 둔다
+  const filled = Object.fromEntries(Object.entries(cleanProfile(p)).filter(([, value]) => value));
+  ctx.store.update('members', member.id, { ...filled, name: cleanName(p.name), status: 'active' });
+  ctx.store.update('codes', code.id, { tries: 1 });
   return registerDevice(ctx, member, p.label);
 }
 
@@ -572,12 +593,12 @@ function redeemMoveCode(ctx, p) {
   return registerDevice(ctx, member, p.label);
 }
 
+// 링크를 가진 누구나 볼 수 있으므로 전화번호, 생년월일, 계좌는 보내지 않는다
 function inviteInfo(ctx, p) {
-  const code = findCode(ctx, p.code, ['invite']);
-  const m = ctx.store.all('members').find((x) => x.id === code.memberId && x.status !== 'left');
-  need(m, '이 초대는 더 이상 쓸 수 없습니다.');
-  const store = ctx.store.all('stores').find((x) => x.id === m.storeId);
-  return { storeName: store.storeName, name: m.name, email: m.email, phone: m.phone, birth: m.birth, bank: m.bank };
+  const { member, used } = readInvite(ctx, p.code);
+  if (used) return { used: true };
+  const store = ctx.store.all('stores').find((x) => x.id === member.storeId);
+  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^(..?)[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
 }
 
 // 번호를 받을 수 있는 사람: 등록을 마친 사람과, 가입 확인 중인 사장님
@@ -614,7 +635,7 @@ function connectDevice(ctx, p) {
   const member = members.find((m) => m.id === match.memberId);
   for (const c of codes) if (c.memberId === member.id) ctx.store.update('codes', c.id, { tries: 5 });
   if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
-  return registerDevice(ctx, member, p.label);
+  return registerDevice(ctx, member, p.label, member.role === 'worker');
 }
 
 function disconnectDevice(ctx, me, p) {
@@ -681,7 +702,7 @@ function sendInvite(ctx, member) {
   const store = readSettings(ctx).storeName;
   let mailed = true;
   try {
-    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안 사용 가능)</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
   } catch (error) { mailed = false; }
   return { link, code, mailed };
 }
@@ -978,7 +999,7 @@ function handleRequest(ctx, request) {
     const open = pick(PUBLIC_ACTIONS, action);
     if (open) return { ok: true, data: open(ctx, payload) ?? null };
     const me = memberByToken(ctx, token);
-    if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
+    if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
     need(run, '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };
@@ -1072,6 +1093,8 @@ const val = (v) => `value="${esc(v)}"`;
 // ── src/web/links.js ──
 // 초대 링크 읽기와 어떤 폰·브라우저인지 알아내기
 const inviteCodeIn = (text) => String(text || '').match(/#c=([A-Z0-9]+)/i)?.[1] || '';
+// 링크를 통째로 붙여 넣거나 빈칸이 섞여도 코드만 골라낸다
+const cleanCode = (text) => (inviteCodeIn(text) || String(text || '').replace(/[^A-Za-z0-9]/g, '')).toUpperCase();
 const moveCodeIn = (text) => String(text || '').match(/#m=([A-Z0-9]+)/i)?.[1] || '';
 const isIos = (nav = navigator) => /iPhone|iPad|iPod/.test(nav.userAgent);
 const plainUrl = (url) => url.split('#')[0];
@@ -1097,44 +1120,45 @@ function deviceLabel(ua) {
 
 
 
-// 등록 전에 알맞은 곳에서 열도록 안내한다
-function openGuide(code) {
-  const kind = app.demo ? 'ready' : browserKind();
-  const codeLine = code ? `<p>초대 코드 <b class="code">${esc(code)}</b></p>` : '';
-  if (kind === 'kakao') return `<section class="guide"><h2>카카오톡 밖에서 열어 주세요</h2><p>카카오톡 안에서 등록하면 다음에 다시 등록해야 할 수 있습니다.</p>${codeLine}<a class="button" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">기본 브라우저로 열기</a></section>`;
-  if (kind === 'iphone-browser') return `<section class="guide"><h2>아이폰은 홈 화면에 먼저 추가해 주세요</h2><ol><li>사파리의 공유 버튼을 누릅니다.</li><li>"홈 화면에 추가"를 누릅니다.</li><li>새로 생긴 알바노트 아이콘으로 열어 등록합니다.</li></ol>${codeLine}</section>`;
+// 카카오톡과 아이폰 사파리에서는 등록 칸 대신 알맞은 곳에서 여는 방법을 먼저 보여 준다
+function openGuide() {
+  const kind = app.demo || app.registerHere ? 'ready' : browserKind(), code = app.invite?.code;
+  const codeLine = code ? `<p>초대 코드 <b class="code">${esc(code)}</b></p><button type="button" class="big" data-do="copy" data-text="${esc(code)}">코드 복사</button>` : '';
+  const here = '<button type="button" class="plain" data-do="registerHere">그냥 여기서 계속하기</button>';
+  if (kind === 'kakao') return `<section class="guide"><h2>카카오톡 밖에서 열어 주세요</h2><p>카카오톡 안에서 등록하면 나중에 앱으로 다시 등록해야 합니다.</p><a class="button" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">${isIos() ? '사파리로' : '기본 브라우저로'} 열기</a>${codeLine}</section>${here}`;
+  if (kind === 'iphone-browser') return `<section class="guide"><h2>홈 화면에 추가해 주세요</h2><ol><li>아래쪽이나 위쪽의 공유 버튼을 누릅니다.</li><li>"홈 화면에 추가"를 누릅니다.</li><li>새로 생긴 알바노트 아이콘으로 열어 등록합니다.</li></ol>${codeLine}</section>${here}`;
   return '';
 }
 const back = '<button type="button" class="plain" data-do="welcome" data-to="home">처음으로</button>';
 
 const PAGES = {
-  home: () => `${openGuide('')}<p class="lead">한 번 등록한 폰은 다음부터 바로 열립니다.</p>
+  home: () => openGuide() || `<p class="lead">한 번 등록한 폰은 다음부터 바로 열립니다.</p>
     <button class="primary big" data-do="welcome" data-to="code">초대 코드로 시작하기</button>
     <button class="big" data-do="welcome" data-to="phone">폰을 바꿨어요</button>
     <button class="plain" data-do="welcome" data-to="signup">사장님 가입</button>`,
-  code: () => `<form data-form="findInvite">${field('code', '초대 코드', 'required maxlength="10" autocomplete="off" autocapitalize="characters"')}
+  code: () => `<form data-form="findInvite">${field('code', '초대 코드', `required autocomplete="off" autocapitalize="characters" ${val(app.invite?.code || inviteCodeIn(location.hash))}`, '초대 메일에 있는 영문과 숫자 10자리입니다. 링크를 통째로 붙여 넣어도 됩니다.')}
     <button class="primary big">다음</button>${back}</form>`,
-  join: () => `${openGuide(app.invite.code)}<p class="lead">${esc(app.invite.storeName)}에서 초대했습니다. 내 정보를 확인하고 이 폰을 등록하세요.</p><form data-form="join">
+  join: () => openGuide() || `<p class="lead">${esc(app.invite.storeName)}에서 초대했습니다. 내 정보를 확인하고 이 폰을 등록하세요.</p>${app.invite.hasProfile ? '<p class="note">전에 적은 전화번호, 생년월일, 계좌는 안전을 위해 보여 드리지 않습니다. 비워 두면 그대로 유지됩니다.</p>' : ''}<form data-form="join">
     ${field('name', '이름', `required maxlength="30" ${val(app.invite.name)}`)}
     ${field('email', '이메일', `disabled ${val(app.invite.email)}`, '급여명세서를 받을 주소입니다. 등록한 뒤 바꿀 수 있습니다.')}
-    ${field('phone', '전화번호', `type="tel" maxlength="20" ${val(app.invite.phone)}`)}
-    ${field('birth', '생년월일', `type="date" ${val(app.invite.birth)}`, '명세서에 본인 확인용으로 들어갑니다.')}
-    ${field('bank', '급여 계좌 (선택)', `maxlength="60" placeholder="은행 계좌번호" ${val(app.invite.bank)}`)}
+    ${field('phone', '전화번호', `type="tel" maxlength="20"`)}
+    ${field('birth', '생년월일', `type="date"`, '명세서에 본인 확인용으로 들어갑니다.')}
+    ${field('bank', '급여 계좌 (선택)', `maxlength="60" placeholder="은행 계좌번호"`)}
     <button class="primary big">이 폰 등록하기</button></form>
     <p class="note">입력한 정보는 급여 정산과 명세서에만 씁니다. 사장님과 앱 운영자가 볼 수 있습니다.</p>`,
   phone: () => `<p class="lead">등록된 이메일로 번호를 보내 드립니다. 알바생은 새 폰을 연결하면 이전 폰이 끊깁니다.</p><form data-form="askNumber">
     ${field('email', '이메일', 'type="email" required autocomplete="email"')}<button class="primary big">번호 받기</button>${back}</form>`,
   number: () => `<p class="lead">메일로 받은 6자리 번호를 10분 안에 입력하세요. 메일이 없으면 스팸함도 확인해 주세요.</p><form data-form="connect">
-    ${field('code', '번호', 'required inputmode="numeric" maxlength="6" autocomplete="one-time-code"')}<button class="primary big">이 폰 연결하기</button>
+    ${field('code', '번호', 'required inputmode="numeric" autocomplete="one-time-code"')}<button class="primary big">이 폰 연결하기</button>
     <button type="button" class="plain" data-do="welcome" data-to="phone">메일이 오지 않았어요</button></form>`,
-  signup: () => `<form data-form="signUp">${field('code', '가입 코드', `required maxlength="10" autocomplete="off" autocapitalize="characters" ${val(app.demo ? app.demoSignupCode : '')}`, '앱을 소개해 준 분에게 받은 코드입니다.')}
+  signup: () => `<form data-form="signUp">${field('code', '가입 코드', `required autocomplete="off" autocapitalize="characters" ${val(app.demo ? app.demoSignupCode : '')}`, '앱을 소개해 준 분에게 받은 코드입니다.')}
     ${field('storeName', '매장 이름', 'required maxlength="30"')}${field('name', '사장님 이름', 'required maxlength="30"')}
     ${field('email', '사장님 이메일', 'type="email" required autocomplete="email"', '확인 번호를 보냅니다. 급여명세서 답장도 이 주소로 옵니다.')}<button class="primary big">확인 번호 받기</button>${back}</form>
     <p class="note">매장과 알바생 정보는 앱 운영자의 서버에 저장됩니다.</p>`,
 };
 
 function welcomeView() {
-  return `<div class="welcome"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>알바노트</h1>${PAGES[app.welcome]()}</div>`;
+  return `<div class="welcome"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>알바노트</h1><p id="problem" role="alert"></p>${PAGES[app.welcome]()}</div>`;
 }
 
 // ── src/web/views/calendar.js ──
@@ -1350,7 +1374,7 @@ function openInviteForm() {
     ${termsFields(null)}<button class="primary big">초대 보내기</button></form>`);
 }
 function openInviteResult(invite) {
-  openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다.' : '메일을 보내지 못했습니다. 아래 링크를 직접 전해 주세요.'}</p>
+  openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다. 한 번만 쓸 수 있으니 본인에게만 보내 주세요.' : '메일을 보내지 못했습니다. 아래 링크를 본인에게만 직접 전해 주세요.'}</p>
     ${field('invite-link', '초대 링크', `readonly ${val(invite.link)}`)}<p>초대 코드 <b class="code">${esc(invite.code)}</b></p><button class="primary big" data-do="copy" data-text="${esc(invite.link)}">링크 복사</button>`);
 }
 function openMemberForm(id) {
@@ -1474,12 +1498,17 @@ function showMonth() {
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
 async function run(work, done) {
+  if ($('#problem')) $('#problem').textContent = '';
   try {
     const result = await work();
     if (done) toast(done);
     return result ?? true;
   } catch (error) {
-    toast(error.message || '연결을 확인해 주세요.', true);
+    const message = error.message || '연결을 확인해 주세요.';
+    // 등록 화면에서는 에러가 사라지지 않게 화면에 남긴다
+    const problem = $('#problem');
+    if (problem) { problem.textContent = message; problem.scrollIntoView({ block: 'center' }); }
+    else toast(message, true);
     return false;
   }
 }
@@ -1643,6 +1672,7 @@ async function sendTo(ids, message) {
 const ACTIONS = {
   closeSheet,
   reload: () => run(refresh),
+  registerHere: () => { app.registerHere = true; render(); },
   welcome: (d) => { app.welcome = d.to; render(); },
   tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
   pickDay: (d) => {
@@ -1716,7 +1746,13 @@ const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin:
 
 const FORMS = {
   findInvite: (v) => run(async () => {
-    app.invite = { ...(await save('inviteInfo', { code: v.code })), code: v.code };
+    v.code = cleanCode(v.code);
+    const { used, storeName, name, email, hasProfile } = await save('inviteInfo', { code: v.code });
+    if (used) {
+      app.welcome = 'phone'; app.registerHere = true; render();
+      throw new Error('이미 등록에 쓴 초대입니다. 본인이면 아래에서 이메일로 번호를 받아 연결해 주세요.');
+    }
+    app.invite = { storeName, name, email, hasProfile, code: v.code };
     app.welcome = 'join'; render();
   }),
   join: (v) => run(async () => signIn(await save('joinWithInvite', { ...v, code: app.invite.code, label: label() })), '등록했습니다. 다음부터 바로 열립니다.'),
@@ -1725,12 +1761,12 @@ const FORMS = {
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '등록된 이메일이면 번호가 갑니다.'),
   connect: (v) => run(async () => {
-    const reply = await save('connectDevice', { email: app.connectEmail, code: v.code, label: label() });
+    const reply = await save('connectDevice', { email: app.connectEmail, code: cleanCode(v.code), label: label() });
     if (reply.failed) throw new Error(reply.failed);
     signIn(reply);
   }, '이 폰을 연결했습니다.'),
   signUp: (v) => run(async () => {
-    await save('signUpStore', v);
+    await save('signUpStore', { ...v, code: cleanCode(v.code) });
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '메일로 확인 번호를 보냈습니다.'),
   // 창을 바로 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.

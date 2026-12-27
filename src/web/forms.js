@@ -4,7 +4,7 @@ import { app } from './state.js';
 import { refresh, run, save } from './client.js';
 import { render } from './render.js';
 import { closeSheet, toast } from './ui.js';
-import { deviceLabel } from './links.js';
+import { cleanCode, deviceLabel } from './links.js';
 import { addShiftNow, askChangeNow } from './optimistic.js';
 import { openShiftForm } from './views/shift-form.js';
 import { openPayDetail } from './views/settlement.js';
@@ -16,7 +16,13 @@ const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin:
 
 export const FORMS = {
   findInvite: (v) => run(async () => {
-    app.invite = { ...(await save('inviteInfo', { code: v.code })), code: v.code };
+    v.code = cleanCode(v.code);
+    const { used, storeName, name, email, hasProfile } = await save('inviteInfo', { code: v.code });
+    if (used) {
+      app.welcome = 'phone'; app.registerHere = true; render();
+      throw new Error('이미 등록에 쓴 초대입니다. 본인이면 아래에서 이메일로 번호를 받아 연결해 주세요.');
+    }
+    app.invite = { storeName, name, email, hasProfile, code: v.code };
     app.welcome = 'join'; render();
   }),
   join: (v) => run(async () => signIn(await save('joinWithInvite', { ...v, code: app.invite.code, label: label() })), '등록했습니다. 다음부터 바로 열립니다.'),
@@ -25,12 +31,12 @@ export const FORMS = {
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '등록된 이메일이면 번호가 갑니다.'),
   connect: (v) => run(async () => {
-    const reply = await save('connectDevice', { email: app.connectEmail, code: v.code, label: label() });
+    const reply = await save('connectDevice', { email: app.connectEmail, code: cleanCode(v.code), label: label() });
     if (reply.failed) throw new Error(reply.failed);
     signIn(reply);
   }, '이 폰을 연결했습니다.'),
   signUp: (v) => run(async () => {
-    await save('signUpStore', v);
+    await save('signUpStore', { ...v, code: cleanCode(v.code) });
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '메일로 확인 번호를 보냈습니다.'),
   // 창을 바로 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.

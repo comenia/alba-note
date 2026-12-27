@@ -36,7 +36,7 @@ function startLive() {
   watchInstall();
   listen();
   render();
-  if (app.session.token) run(refresh);
+  if (app.session.token) run(refresh, '', '');
   else if (moveCode) run(async () => { app.saveSession(await save('redeemMoveCode', { code: moveCode, label: deviceLabel(navigator.userAgent) })); await refresh(); });
   else if (code) FORMS.findInvite({ code });
   startLiveUpdate();

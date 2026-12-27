@@ -21,7 +21,7 @@ async function copyText(text) {
 
 async function sendTo(ids, message) {
   if (!(await askConfirm(message, '보내기'))) return;
-  const reply = await run(() => save('sendPayslips', { month: app.month, memberIds: ids }));
+  const reply = await run(() => save('sendPayslips', { month: app.month, memberIds: ids }), '', '명세서를 보내는 중입니다.');
   if (!reply) return;
   const failed = reply.results.filter((r) => !r.ok), sent = reply.results.length - failed.length;
   if (!failed.length) { closeSheet(); return toast(`${sent}명에게 명세서를 보냈습니다.`); }
@@ -30,7 +30,7 @@ async function sendTo(ids, message) {
 
 export const ACTIONS = {
   closeSheet,
-  reload: () => run(refresh),
+  reload: () => run(refresh, '', '불러오는 중입니다.'),
   registerHere: () => { app.registerHere = true; render(); },
   welcome: (d) => { app.welcome = d.to; render(); },
   tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
@@ -57,7 +57,7 @@ export const ACTIONS = {
     await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
-  cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }),
+  cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }, '', ''),
   openPay: (d) => openPayDetail(d.id),
   sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
   sendAll: () => {
@@ -66,7 +66,7 @@ export const ACTIONS = {
   },
   removeAdjustment: async (d) => { if (await run(() => save('removeAdjustment', { id: d.id }), '삭제했습니다.')) openPayDetail(d.member); },
   openInvite: openInviteForm,
-  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }),
+  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }, '', app.data.fromPhone ? '불러오는 중입니다.' : ''),
   reinvite: async (d) => {
     const invite = await run(() => save('reinviteMember', { id: d.id }));
     if (invite) openInviteResult(invite);

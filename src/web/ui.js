@@ -37,10 +37,10 @@ export function toast(message, bad = false, stay = false) {
   if (!stay) toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
 }
 
-let busy = 0;
-export function setBusy(change) {
-  busy += change;
-  document.body.classList.toggle('busy', busy > 0);
+// 그 문구가 아직 떠 있을 때만 지운다
+export function clearToast(message) {
+  const el = $('#toast');
+  if (el.textContent === message) el.className = '';
 }
 
 export function field(id, label, attrs, hint = '') {

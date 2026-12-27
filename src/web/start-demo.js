@@ -32,7 +32,7 @@ function startDemo() {
     setSaved(null);
     Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
     drawBar(); render();
-    if (app.session.token) run(refresh);
+    if (app.session.token) run(refresh, '', '');
   }
   $('#demo').addEventListener('click', (e) => {
     const b = e.target.closest('button');

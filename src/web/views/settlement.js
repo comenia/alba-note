@@ -56,9 +56,15 @@ export function openPayDetail(memberId) {
     ${weeksBlock(member, pay)}${adjustmentsBlock(member)}`);
 }
 
+const sentDay = (slip) => todayText(new Date(slip.sentAt));
+
 export function myPayView() {
   if (!isLoaded()) return loading;
-  const pay = payOf(app.data.members[0]), slip = lastPayslip(app.data.me.id);
-  return `<section class="page"><p class="lead">${slip ? `${todayText(new Date(slip.sentAt))}에 받은 명세서입니다.` : '지금까지 입력한 근무로 계산한 예상 금액입니다.'}</p>
-    <div class="slip">${payslipHtml(slip ? slip.slip : buildPayslip(app.data.me, pay, app.data.settings))}</div></section>`;
+  const pay = payOf(app.data.members[0]), sent = lastPayslip(app.data.me.id);
+  // 명세서를 받은 뒤에 근무가 바뀌면 받은 것 대신 다시 계산한 금액을 보여 준다
+  const same = sent && sent.net === pay.net, now = same ? sent.slip : buildPayslip(app.data.me, pay, app.data.settings);
+  const lead = !sent ? '지금까지 입력한 근무로 계산한 예상 금액입니다.' : same ? `${sentDay(sent)}에 받은 명세서입니다.`
+    : `명세서를 받은 뒤 바뀐 내용으로 다시 계산한 예상 금액입니다. ${sentDay(sent)}에 받은 명세서는 ${formatWon(sent.net)}입니다.`;
+  return `<section class="page"><p class="lead">${lead}</p>${pay.pending ? `<p class="note warn">승인을 기다리는 수정 ${pay.pending}건은 원래 시간으로 계산했습니다.</p>` : ''}
+    <div class="slip">${payslipHtml(now)}</div></section>`;
 }

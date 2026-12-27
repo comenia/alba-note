@@ -1,7 +1,7 @@
 // 서버 호출. 화면은 먼저 바꾸고 자료는 뒤에서 맞춘다.
 import { app, isLoaded } from './state.js';
 import { mergeMonths, monthsAround, nextCenter } from './month-cache.js';
-import { $, toast, setBusy } from './ui.js';
+import { $, toast, clearToast } from './ui.js';
 import { setSaved } from './pending.js';
 import { whenHandsOff } from './swipe.js';
 import { render, renderIfChanged } from './render.js';
@@ -16,14 +16,11 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
-async function request(action, payload, quiet = false) {
-  if (!quiet) setBusy(1);
-  try {
-    const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
-    if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
-    if (!reply.ok) throw new Error(reply.error);
-    return reply;
-  } finally { if (!quiet) setBusy(-1); }
+async function request(action, payload) {
+  const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
+  if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
+  if (!reply.ok) throw new Error(reply.error);
+  return reply;
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
@@ -44,14 +41,14 @@ export function call(action, payload) {
 export const isSaving = () => pending > 0;
 
 // 결과를 기다릴 필요가 없는 부탁
-export const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
+export const tell = (action, payload) => { request(action, payload).catch(() => {}); };
 
 // center의 앞뒤 달을 받아 모아 둔다
-async function loadAround(center, quiet = false) {
+async function loadAround(center) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
   for (const m of months) loadingMonths.add(m);
   try {
-    const { data } = await request('loadMonth', { month: center }, quiet);
+    const { data } = await request('loadMonth', { month: center });
     // 저장과 겹쳤으면 옛 자료일 수 있고, 다른 폰으로 바꿨으면 남의 자료이므로 버린다
     if (busy || at !== writes || session !== app.session) return;
     keepData(data);
@@ -73,7 +70,7 @@ export async function refresh() {
 
 // 상대가 바꾼 것이 있는지 조용히 묻는다. 이미 받는 중이거나 저장 중이면 그 답에 새 자료가 온다.
 export async function checkForNews() {
-  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month, true);
+  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month);
 }
 
 // 받아 둔 달이면 바로 보여 주고, 모자라거나 오래된 달은 뒤에서 받아 온다
@@ -83,15 +80,15 @@ export function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내다.
-export async function run(work, done, doing) {
+// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내이고, ''이면 띄우지 않는다.
+export async function run(work, done, doing = '잠시만 기다려 주세요.') {
   if ($('#problem')) $('#problem').textContent = '';
   try {
     const job = work();
     if (doing) toast(doing, false, true);
     const result = await job;
     const text = typeof done === 'function' ? done() : done;
-    if (text) toast(text);
+    if (text) toast(text); else if (doing) clearToast(doing);
     return result ?? true;
   } catch (error) {
     const message = error.message || '연결을 확인해 주세요.';

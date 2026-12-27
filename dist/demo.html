@@ -76,7 +76,6 @@ dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{backgroun
 #confirm{width:min(calc(100% - 40px),380px);border-radius:16px;padding:22px}
 #toast{position:fixed;z-index:9;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,12px);width:max-content;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:#101a33;color:#fff;font-size:15px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:#9c241e}
-.busy::before{content:"";position:fixed;z-index:10;inset:0 0 auto;height:3px;background:#7fb0ff;animation:load 1s infinite}@keyframes load{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 #demo{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:8px 10px;background:light-dark(#dfe8f9,#0a1020)}#demo button{font-size:14px;padding:6px 10px;background:none}#demo p{width:100%;font-size:13px;color:var(--mute);padding:0 10px}#demo .phones{display:flex}#demo [aria-pressed=true]{background:var(--navy);color:#fff}
 @media(min-width:900px){.cols{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:24px;padding:12px 16px}.panel{margin:0;width:100%}.day{min-height:108px}.chip{font-size:14px;line-height:22px}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
@@ -1268,10 +1267,10 @@ function toast(message, bad = false, stay = false) {
   if (!stay) toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
 }
 
-let busy = 0;
-function setBusy(change) {
-  busy += change;
-  document.body.classList.toggle('busy', busy > 0);
+// 그 문구가 아직 떠 있을 때만 지운다
+function clearToast(message) {
+  const el = $('#toast');
+  if (el.textContent === message) el.className = '';
 }
 
 function field(id, label, attrs, hint = '') {
@@ -1537,11 +1536,17 @@ function openPayDetail(memberId) {
     ${weeksBlock(member, pay)}${adjustmentsBlock(member)}`);
 }
 
+const sentDay = (slip) => todayText(new Date(slip.sentAt));
+
 function myPayView() {
   if (!isLoaded()) return loading;
-  const pay = payOf(app.data.members[0]), slip = lastPayslip(app.data.me.id);
-  return `<section class="page"><p class="lead">${slip ? `${todayText(new Date(slip.sentAt))}에 받은 명세서입니다.` : '지금까지 입력한 근무로 계산한 예상 금액입니다.'}</p>
-    <div class="slip">${payslipHtml(slip ? slip.slip : buildPayslip(app.data.me, pay, app.data.settings))}</div></section>`;
+  const pay = payOf(app.data.members[0]), sent = lastPayslip(app.data.me.id);
+  // 명세서를 받은 뒤에 근무가 바뀌면 받은 것 대신 다시 계산한 금액을 보여 준다
+  const same = sent && sent.net === pay.net, now = same ? sent.slip : buildPayslip(app.data.me, pay, app.data.settings);
+  const lead = !sent ? '지금까지 입력한 근무로 계산한 예상 금액입니다.' : same ? `${sentDay(sent)}에 받은 명세서입니다.`
+    : `명세서를 받은 뒤 바뀐 내용으로 다시 계산한 예상 금액입니다. ${sentDay(sent)}에 받은 명세서는 ${formatWon(sent.net)}입니다.`;
+  return `<section class="page"><p class="lead">${lead}</p>${pay.pending ? `<p class="note warn">승인을 기다리는 수정 ${pay.pending}건은 원래 시간으로 계산했습니다.</p>` : ''}
+    <div class="slip">${payslipHtml(now)}</div></section>`;
 }
 
 // ── src/web/install.js ──
@@ -1722,14 +1727,11 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
-async function request(action, payload, quiet = false) {
-  if (!quiet) setBusy(1);
-  try {
-    const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
-    if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
-    if (!reply.ok) throw new Error(reply.error);
-    return reply;
-  } finally { if (!quiet) setBusy(-1); }
+async function request(action, payload) {
+  const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
+  if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
+  if (!reply.ok) throw new Error(reply.error);
+  return reply;
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
@@ -1750,14 +1752,14 @@ function call(action, payload) {
 const isSaving = () => pending > 0;
 
 // 결과를 기다릴 필요가 없는 부탁
-const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
+const tell = (action, payload) => { request(action, payload).catch(() => {}); };
 
 // center의 앞뒤 달을 받아 모아 둔다
-async function loadAround(center, quiet = false) {
+async function loadAround(center) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
   for (const m of months) loadingMonths.add(m);
   try {
-    const { data } = await request('loadMonth', { month: center }, quiet);
+    const { data } = await request('loadMonth', { month: center });
     // 저장과 겹쳤으면 옛 자료일 수 있고, 다른 폰으로 바꿨으면 남의 자료이므로 버린다
     if (busy || at !== writes || session !== app.session) return;
     keepData(data);
@@ -1779,7 +1781,7 @@ async function refresh() {
 
 // 상대가 바꾼 것이 있는지 조용히 묻는다. 이미 받는 중이거나 저장 중이면 그 답에 새 자료가 온다.
 async function checkForNews() {
-  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month, true);
+  if (!pending && !loadingMonths.has(app.month)) await loadAround(app.month);
 }
 
 // 받아 둔 달이면 바로 보여 주고, 모자라거나 오래된 달은 뒤에서 받아 온다
@@ -1789,15 +1791,15 @@ function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내다.
-async function run(work, done, doing) {
+// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내이고, ''이면 띄우지 않는다.
+async function run(work, done, doing = '잠시만 기다려 주세요.') {
   if ($('#problem')) $('#problem').textContent = '';
   try {
     const job = work();
     if (doing) toast(doing, false, true);
     const result = await job;
     const text = typeof done === 'function' ? done() : done;
-    if (text) toast(text);
+    if (text) toast(text); else if (doing) clearToast(doing);
     return result ?? true;
   } catch (error) {
     const message = error.message || '연결을 확인해 주세요.';
@@ -1974,7 +1976,7 @@ async function copyText(text) {
 
 async function sendTo(ids, message) {
   if (!(await askConfirm(message, '보내기'))) return;
-  const reply = await run(() => save('sendPayslips', { month: app.month, memberIds: ids }));
+  const reply = await run(() => save('sendPayslips', { month: app.month, memberIds: ids }), '', '명세서를 보내는 중입니다.');
   if (!reply) return;
   const failed = reply.results.filter((r) => !r.ok), sent = reply.results.length - failed.length;
   if (!failed.length) { closeSheet(); return toast(`${sent}명에게 명세서를 보냈습니다.`); }
@@ -1983,7 +1985,7 @@ async function sendTo(ids, message) {
 
 const ACTIONS = {
   closeSheet,
-  reload: () => run(refresh),
+  reload: () => run(refresh, '', '불러오는 중입니다.'),
   registerHere: () => { app.registerHere = true; render(); },
   welcome: (d) => { app.welcome = d.to; render(); },
   tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
@@ -2010,7 +2012,7 @@ const ACTIONS = {
     await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
-  cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }),
+  cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }, '', ''),
   openPay: (d) => openPayDetail(d.id),
   sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
   sendAll: () => {
@@ -2019,7 +2021,7 @@ const ACTIONS = {
   },
   removeAdjustment: async (d) => { if (await run(() => save('removeAdjustment', { id: d.id }), '삭제했습니다.')) openPayDetail(d.member); },
   openInvite: openInviteForm,
-  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }),
+  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }, '', app.data.fromPhone ? '불러오는 중입니다.' : ''),
   reinvite: async (d) => {
     const invite = await run(() => save('reinviteMember', { id: d.id }));
     if (invite) openInviteResult(invite);
@@ -2179,7 +2181,7 @@ function startDemo() {
     setSaved(null);
     Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
     drawBar(); render();
-    if (app.session.token) run(refresh);
+    if (app.session.token) run(refresh, '', '');
   }
   $('#demo').addEventListener('click', (e) => {
     const b = e.target.closest('button');

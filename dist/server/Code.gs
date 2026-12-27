@@ -1,0 +1,933 @@
+// ── src/server/schema.js ──
+// 저장하는 표와 칸. 글자 외의 값은 형식을 적어 두면 저장·읽기 때 바뀐다.
+const TABLES = {
+  stores: { id: 'text', storeName: 'text', fiveOrMore: 'json', payday: 'number', rates: 'json', createdAt: 'text' },
+  members: { id: 'text', storeId: 'text', role: 'text', name: 'text', email: 'text', phone: 'text', birth: 'text', bank: 'text', status: 'text', wages: 'json', weeklyMin: 'number', deduction: 'text', createdAt: 'text' },
+  devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
+  codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
+  shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', breakMin: 'number', memo: 'text', createdBy: 'text', change: 'json' },
+  weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
+  adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
+  payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
+};
+
+function encodeCell(type, value) {
+  if (value === undefined || value === null) return '';
+  return type === 'json' ? JSON.stringify(value) : String(value);
+}
+function decodeCell(type, text) {
+  if (type === 'json') return text === '' ? null : JSON.parse(text);
+  return type === 'number' ? Number(text || 0) : String(text);
+}
+
+// ── src/core/html.js ──
+// 화면과 메일에 넣는 글자를 안전하게 바꾼다
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+// ── src/core/time.js ──
+// 날짜(YYYY-MM-DD)·시각(HH:MM)을 분 단위로 다루는 도구
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function toMinutes(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function addDays(date, days) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// 0=일요일 … 6=토요일
+function dayOfWeek(date) {
+  return new Date(date + 'T00:00:00Z').getUTCDay();
+}
+
+// 한 주는 월요일에 시작해 일요일에 끝난다
+function weekStartOf(date) {
+  return addDays(date, -((dayOfWeek(date) + 6) % 7));
+}
+
+function addMonths(month, count) {
+  const [y, m] = month.split('-').map(Number);
+  const total = y * 12 + m - 1 + count;
+  return `${Math.floor(total / 12)}-${pad2((total % 12) + 1)}`;
+}
+
+function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+function monthDates(month) {
+  return Array.from({ length: daysInMonth(month) }, (_, i) => `${month}-${pad2(i + 1)}`);
+}
+
+// 월을 걸치는 주까지 계산하도록 앞뒤 한 주를 더한 범위
+function monthRange(month) {
+  return { from: addDays(`${month}-01`, -7), to: addDays(`${month}-${pad2(daysInMonth(month))}`, 7) };
+}
+
+// 급여일: 근무한 달의 다음 달 n일 (말일보다 크면 말일)
+function paydayOf(month, day) {
+  const next = addMonths(month, 1);
+  return `${next}-${pad2(Math.min(day, daysInMonth(next)))}`;
+}
+
+function isDate(text) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) && addDays(text, 0) === text;
+}
+const isTime = (text) => /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+const isMonth = (text) => /^\d{4}-(0[1-9]|1[0-2])$/.test(text);
+
+function formatMinutes(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  if (!h) return `${m}분`;
+  return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+const formatShort = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`;
+const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g, ',')}원`;
+const formatMonth = (month) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`;
+function formatDay(date) {
+  return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${'일월화수목금토'[dayOfWeek(date)]})`;
+}
+
+// ── src/core/shift-time.js ──
+// 근무 한 건의 길이와 야간 시간 계산
+
+
+const DAY = 1440;
+
+// 끝 시각이 시작보다 이르거나 같으면 다음 날 끝난 것으로 본다
+function shiftSpan(shift) {
+  const start = toMinutes(shift.start);
+  let end = toMinutes(shift.end);
+  if (end <= start) end += DAY;
+  return { start, end, gross: end - start };
+}
+
+function shiftNet(shift) {
+  return Math.max(0, shiftSpan(shift).gross - (shift.breakMin || 0));
+}
+
+// 22:00~06:00과 겹치는 분. 휴게가 언제였는지는 모르므로 야간에서 빼지 않는다(실근무 시간까지만 인정)
+function shiftNight(shift) {
+  const { start, end } = shiftSpan(shift);
+  const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
+  const night = overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
+  return Math.min(night, shiftNet(shift));
+}
+
+// 법정 최소 휴게시간: 4시간 이상 30분, 8시간 이상 60분
+function legalBreak(netMin) {
+  return netMin >= 480 ? 60 : netMin >= 240 ? 30 : 0;
+}
+
+function shiftsOverlap(a, b, dayGap) {
+  const x = shiftSpan(a), y = shiftSpan(b), shift = dayGap * DAY;
+  return x.start < y.end + shift && y.start + shift < x.end;
+}
+
+// ── src/server/validate.js ──
+// 들어온 값 검사. 문제가 있으면 사용자에게 보여 줄 문장으로 알린다.
+
+
+
+class UserError extends Error {}
+function need(ok, message) { if (!ok) throw new UserError(message); }
+
+// 시트가 수식으로 읽지 않도록 앞의 = + - @ 를 뗀다
+function cleanText(value, max = 60) {
+  return String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().replace(/^[=+\-@\s]+/, '').slice(0, max);
+}
+function cleanEmail(value) {
+  const email = String(value ?? '').trim().toLowerCase();
+  need(/^[a-z0-9_][^\s@,;<>"]*@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email) && email.length < 120, '이메일 주소를 확인해 주세요.');
+  return email;
+}
+function cleanName(value) {
+  const name = cleanText(value, 30);
+  need(name, '이름을 입력해 주세요.');
+  return name;
+}
+function cleanInt(value, min, max, message) {
+  const n = Number(value);
+  need(Number.isInteger(n) && n >= min && n <= max, message);
+  return n;
+}
+function cleanDate(value) { need(isDate(String(value)), '날짜를 확인해 주세요.'); return value; }
+function cleanMonth(value) { need(isMonth(String(value)), '월을 확인해 주세요.'); return value; }
+
+// 알바생 본인이 채우는 정보
+function cleanProfile(p) {
+  if (p.birth) cleanDate(p.birth);
+  return { phone: cleanText(p.phone, 20), birth: p.birth || '', bank: cleanText(p.bank, 60) };
+}
+
+function cleanShift(p) {
+  need(isTime(String(p.start)) && isTime(String(p.end)), '시작과 끝 시각을 입력해 주세요.');
+  need(p.start !== p.end, '시작과 끝 시각이 같습니다.');
+  const shift = { date: cleanDate(p.date), start: p.start, end: p.end, breakMin: cleanInt(p.breakMin || 0, 0, 600, '휴게시간을 확인해 주세요.'), memo: cleanText(p.memo) };
+  need(shiftSpan(shift).gross <= 960, '한 번에 16시간까지만 입력할 수 있습니다.');
+  need(shiftNet(shift) > 0, '휴게시간이 근무시간보다 깁니다.');
+  return shift;
+}
+
+// ── src/server/devices.js ──
+// 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
+
+
+
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const HOUR = 3600000;
+const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, device: HOUR / 6 };
+const OWNER_DEVICES = 3; // 사장은 폰·PC 등 3대, 알바생은 1대
+
+function codeText(ctx, kind) {
+  const letters = kind === 'device' ? '0123456789' : CODE_LETTERS;
+  return Array.from({ length: kind === 'device' ? 6 : 10 }, () => letters[ctx.randomInt(letters.length)]).join('');
+}
+
+// 같은 종류의 이전 코드는 지우고 새 코드를 만든다
+function issueCode(ctx, member, kind) {
+  if (kind !== 'device') for (const c of ctx.store.all('codes')) if (c.memberId === member.id && c.kind === kind) ctx.store.remove('codes', c.id);
+  const code = codeText(ctx, kind);
+  ctx.store.insert('codes', {
+    id: ctx.newId(), memberId: member.id, storeId: member.storeId, kind, codeHash: ctx.hash(code), tries: 0,
+    createdAt: new Date(ctx.now()).toISOString(), expiresAt: new Date(ctx.now() + LIFETIME[kind]).toISOString(),
+  });
+  return code;
+}
+
+const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
+
+function registerDevice(ctx, member, label) {
+  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
+  const keep = member.role === 'owner' ? OWNER_DEVICES - 1 : 0;
+  for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
+  const token = ctx.newId() + ctx.newId();
+  ctx.store.insert('devices', { id: ctx.newId(), memberId: member.id, storeId: member.storeId, tokenHash: ctx.hash(token), label: cleanText(label, 40), createdAt: new Date(ctx.now()).toISOString() });
+  return { token };
+}
+
+function memberByToken(ctx, token) {
+  if (!token) return null;
+  const tokenHash = ctx.hash(String(token));
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash);
+  const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
+  return member ? { ...member, deviceId: device.id } : null;
+}
+
+function findCode(ctx, text, kinds) {
+  const codeHash = ctx.hash(String(text ?? '').trim().toUpperCase());
+  const code = ctx.store.all('codes').find((c) => c.codeHash === codeHash && kinds.includes(c.kind) && isLive(ctx, c));
+  need(code, '코드가 맞지 않거나 기간이 지났습니다. 새 코드를 받아 주세요.');
+  return code;
+}
+
+// 초대 코드는 7일 동안 다시 쓸 수 있다. 아이폰은 홈 화면 앱이 사파리와 저장 공간을 따로 써서 두 번 등록해야 하기 때문.
+function joinWithInvite(ctx, p) {
+  const code = findCode(ctx, p.code, ['invite']);
+  const member = ctx.store.all('members').find((m) => m.id === code.memberId && m.status !== 'left');
+  need(member, '이 초대는 더 이상 쓸 수 없습니다.');
+  ctx.store.update('members', member.id, { ...cleanProfile(p), name: cleanName(p.name), status: 'active' });
+  return registerDevice(ctx, member, p.label);
+}
+
+function inviteInfo(ctx, p) {
+  const code = findCode(ctx, p.code, ['invite']);
+  const m = ctx.store.all('members').find((x) => x.id === code.memberId && x.status !== 'left');
+  need(m, '이 초대는 더 이상 쓸 수 없습니다.');
+  const store = ctx.store.all('stores').find((x) => x.id === m.storeId);
+  return { storeName: store.storeName, name: m.name, email: m.email, phone: m.phone, birth: m.birth, bank: m.bank };
+}
+
+// 번호를 받을 수 있는 사람: 등록을 마친 사람과, 가입 확인 중인 사장님
+const canConnect = (m, email) => m.email === email && (m.status === 'active' || (m.role === 'owner' && m.status === 'invited'));
+
+// 한 이메일이 여러 매장에 있으면 매장마다 번호를 하나씩 보낸다
+function sendDeviceCodes(ctx, email) {
+  const members = ctx.store.all('members').filter((m) => canConnect(m, email));
+  if (!members.length) return;
+  const all = ctx.store.all('codes');
+  for (const c of all) if (!isLive(ctx, c)) ctx.store.remove('codes', c.id);
+  const recent = all.filter((c) => c.memberId === members[0].id && c.kind === 'device' && isLive(ctx, c));
+  need(recent.length < 3, '번호를 여러 번 보냈습니다. 10분 뒤 다시 시도해 주세요.');
+  const stores = ctx.store.all('stores');
+  const lines = members.map((m) => `<p>${esc(stores.find((s) => s.id === m.storeId).storeName)} <b style="font-size:24px">${issueCode(ctx, m, 'device')}</b></p>`).join('');
+  ctx.mail({ to: email, subject: '폰 연결 번호', html: `<p>폰에 입력할 번호입니다. 10분 안에 입력해 주세요.</p>${lines}<p>직접 요청하지 않았다면 이 번호를 아무에게도 알려 주지 마세요.</p>` });
+}
+
+// 새 폰 연결 1단계: 등록된 이메일로 6자리 번호를 보낸다. 등록 여부는 알려 주지 않는다.
+function requestDeviceCode(ctx, p) {
+  sendDeviceCodes(ctx, cleanEmail(p.email));
+}
+
+// 새 폰 연결 2단계: 번호가 맞으면 폰을 등록한다. 번호 하나에 5번까지 틀릴 수 있다.
+function connectDevice(ctx, p) {
+  const email = cleanEmail(p.email);
+  const members = ctx.store.all('members').filter((m) => canConnect(m, email));
+  const codes = ctx.store.all('codes').filter((c) => c.kind === 'device' && isLive(ctx, c) && c.tries < 5 && members.some((m) => m.id === c.memberId));
+  const match = codes.find((c) => c.codeHash === ctx.hash(String(p.code ?? '').trim()));
+  if (!match) {
+    for (const c of codes) ctx.store.update('codes', c.id, { tries: c.tries + 1 });
+    return { failed: '번호가 맞지 않거나 시간이 지났습니다.' };
+  }
+  const member = members.find((m) => m.id === match.memberId);
+  for (const c of codes) if (c.memberId === member.id) ctx.store.update('codes', c.id, { tries: 5 });
+  if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
+  return registerDevice(ctx, member, p.label);
+}
+
+function disconnectDevice(ctx, me, p) {
+  const device = ctx.store.all('devices').find((d) => d.id === p.id);
+  need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
+  ctx.store.remove('devices', device.id);
+}
+
+// ── src/config.js ──
+// 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
+const SERVER_ID = ''; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
+const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
+
+// ── src/core/pay-rates.js ──
+// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 여기에 한 줄 추가하거나 앱 설정에서 고친다.
+// 2027 고용보험은 1.0% 인상안이 아직 공포 전이라 0.9%로 둔다(2026-12-27 확인).
+const RATES_BY_YEAR = {
+  2026: { minWage: 10320, pension: 4.75, health: 3.595, care: 13.14, employment: 0.9 },
+  2027: { minWage: 10700, pension: 5.0, health: 3.595, care: 13.9, employment: 0.9 },
+};
+
+// 국민연금 기준소득월액 하한·상한 (적용 시작 월 순서)
+const PENSION_LIMITS = [
+  { from: '2025-07', min: 400000, max: 6370000 },
+  { from: '2026-07', min: 410000, max: 6590000 },
+];
+
+function ratesFor(year, overrides = {}) {
+  const years = Object.keys(RATES_BY_YEAR).map(Number);
+  const nearest = Math.max(Math.min(...years), Math.min(Number(year), Math.max(...years)));
+  return { ...RATES_BY_YEAR[nearest], ...(overrides[year] || {}) };
+}
+
+function pensionBase(pay, month) {
+  const limit = PENSION_LIMITS.filter((l) => l.from <= month).pop() || PENSION_LIMITS[0];
+  return Math.min(limit.max, Math.max(limit.min, Math.floor(pay / 1000) * 1000));
+}
+
+// ── src/core/deductions.js ──
+// 공제 방식별 공제 항목 계산 (원 단위, 10원 미만 버림)
+
+
+const DEDUCTION_TYPES = {
+  none: '공제 없음',
+  biz33: '3.3% 공제',
+  employment: '고용보험만',
+  insured: '4대보험',
+};
+
+// 요율을 정수로 바꿔 곱해 소수 오차를 막는다
+function percentOf(amount, percent) {
+  return Math.floor((amount * Math.round(percent * 10000)) / 1000000 / 10) * 10;
+}
+
+function deductionsFor(type, pay, month, overrides) {
+  if (pay <= 0) return [];
+  const rate = ratesFor(month.slice(0, 4), overrides);
+  const line = (label, amount, how) => ({ label, amount, how });
+
+  if (type === 'biz33') {
+    const income = percentOf(pay, 3);
+    return [line('소득세', income, '지급액의 3%'), line('지방소득세', percentOf(income, 10), '소득세의 10%')];
+  }
+  const employment = line('고용보험', percentOf(pay, rate.employment), `지급액의 ${rate.employment}%`);
+  if (type === 'employment') return [employment];
+  if (type === 'insured') {
+    const health = percentOf(pay, rate.health);
+    return [
+      line('국민연금', percentOf(pensionBase(pay, month), rate.pension), `기준소득월액의 ${rate.pension}%`),
+      line('건강보험', health, `지급액의 ${rate.health}%`),
+      line('장기요양보험', percentOf(health, rate.care), `건강보험료의 ${rate.care}%`),
+      employment,
+    ];
+  }
+  return [];
+}
+
+// ── src/server/settings.js ──
+// 매장 설정 읽기와 저장
+
+
+function readSettings(ctx) {
+  const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
+  return { ...settings, rates: settings.rates || {} };
+}
+
+function cleanRates(input) {
+  const values = {};
+  for (const key of ['minWage', 'pension', 'health', 'care', 'employment']) {
+    const n = Number(input[key]);
+    need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
+    values[key] = n;
+  }
+  return { [cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.')]: values };
+}
+
+function saveSettings(ctx, me, p) {
+  ctx.store.update('stores', ctx.storeId, {
+    storeName: cleanName(p.storeName),
+    fiveOrMore: Boolean(p.fiveOrMore),
+    payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
+    rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
+  });
+}
+
+// ── src/server/members.js ──
+// 알바생 초대와 정보 수정
+
+
+
+
+
+
+function findWorker(ctx, id) {
+  const worker = ctx.store.all('members').find((m) => m.id === id && m.role === 'worker');
+  need(worker, '알바생을 찾을 수 없습니다.');
+  return worker;
+}
+
+function cleanWorkTerms(p) {
+  need(p.deduction in DEDUCTION_TYPES, '공제 방식을 골라 주세요.');
+  return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
+}
+function needFreeEmail(ctx, email, exceptId) {
+  need(!ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
+}
+const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
+
+function sendInvite(ctx, member) {
+  const code = issueCode(ctx, { ...member, storeId: ctx.storeId }, 'invite');
+  const link = `${ctx.appUrl}#c=${code}`;
+  const store = readSettings(ctx).storeName;
+  let mailed = true;
+  try {
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안 사용 가능)</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+  } catch (error) { mailed = false; }
+  return { link, code, mailed };
+}
+
+function inviteMember(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email);
+  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), createdAt: new Date(ctx.now()).toISOString() };
+  ctx.store.insert('members', member);
+  return sendInvite(ctx, member);
+}
+
+function reinviteMember(ctx, me, p) {
+  return sendInvite(ctx, findWorker(ctx, p.id));
+}
+
+function saveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email, worker.id);
+  const wage = cleanWage(p);
+  const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
+  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), name: cleanName(p.name), email, wages });
+}
+
+// 기록은 남기고 접속만 막는다
+function leaveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  ctx.store.update('members', worker.id, { status: 'left' });
+  for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
+}
+
+function saveProfile(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email, me.id);
+  ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
+}
+
+// ── src/server/shifts.js ──
+// 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
+
+
+
+
+
+
+function findShift(ctx, me, id) {
+  const shift = ctx.store.all('shifts').find((s) => s.id === id && (me.role === 'owner' || s.memberId === me.id));
+  need(shift, '근무 기록을 찾을 수 없습니다.');
+  return shift;
+}
+
+function needNoOverlap(ctx, memberId, next, exceptId) {
+  const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  const clash = ctx.store.all('shifts').some((s) => {
+    if (s.memberId !== memberId || s.id === exceptId) return false;
+    const gap = dayGap(next.date, s.date);
+    return Math.abs(gap) <= 1 && shiftsOverlap(next, s, gap);
+  });
+  need(!clash, '같은 시간에 이미 입력된 근무가 있습니다.');
+}
+
+function addShift(ctx, me, p) {
+  const worker = findWorker(ctx, me.role === 'owner' ? p.memberId : me.id);
+  need(worker.status !== 'left', '그만둔 알바생입니다.');
+  const shift = cleanShift(p);
+  needNoOverlap(ctx, worker.id, shift);
+  ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
+}
+
+// 요청 사실을 상대에게 메일로 알린다. 메일이 실패해도 요청은 남는다.
+function notifyOther(ctx, me, shift) {
+  const other = ctx.store.all('members').find((m) => (me.role === 'owner' ? m.id === shift.memberId : m.role === 'owner'));
+  if (!other || other.status !== 'active') return;
+  try {
+    ctx.mail({ to: other.email, subject: '근무 수정 승인 요청', html: `<p>${esc(me.name)} 님이 ${formatDay(shift.date)} 근무 수정을 요청했습니다. 앱에서 확인해 주세요.</p>` });
+  } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
+}
+
+function requestChange(ctx, me, shift, change) {
+  need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
+  ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
+  if (!shift.change) notifyOther(ctx, me, shift);
+}
+
+function requestEdit(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  const next = cleanShift(p);
+  need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
+  needNoOverlap(ctx, shift.memberId, next, shift.id);
+  requestChange(ctx, me, shift, { kind: 'edit', ...next });
+}
+
+function requestDelete(ctx, me, p) {
+  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' });
+}
+
+function answerChange(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  need(shift.change, '이미 처리된 요청입니다.');
+  need(shift.change.by !== me.role, '내가 요청한 수정은 상대가 승인해야 합니다.');
+  // 화면에 보인 요청과 지금 요청이 같을 때만 처리한다
+  need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
+  if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
+  if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
+  const { date, start, end, breakMin, memo } = shift.change;
+  needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
+  ctx.store.update('shifts', shift.id, { date, start, end, breakMin, memo, change: null });
+}
+
+function cancelChange(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id);
+  need(shift.change && shift.change.by === me.role, '취소할 요청이 없습니다.');
+  ctx.store.update('shifts', shift.id, { change: null });
+}
+
+// ── src/core/payroll.js ──
+// 알바생 한 명의 한 달 급여 계산: 기본급, 주휴수당, 가산수당, 추가 지급·공제
+
+
+
+
+const FULL_WEEK = 2400; // 주 40시간
+const FULL_DAY = 480; // 하루 8시간
+const HOLIDAY_MIN_WEEK = 900; // 주휴수당 기준 주 15시간
+
+// 그 날짜에 적용되는 시급. 시급은 적용 시작일과 함께 쌓아 둔다.
+function wageOn(wages, date) {
+  const sorted = [...(wages || [])].sort((a, b) => (a.from < b.from ? -1 : 1));
+  const past = sorted.filter((w) => w.from <= date);
+  return Number((past.pop() || sorted[0] || { wage: 0 }).wage);
+}
+
+// 같은 시급끼리 분을 모아 금액과 계산식을 만든다. 1원 미만은 올린다.
+function wageLine(label, parts, rateNum = 1, rateDen = 1) {
+  const byWage = new Map();
+  for (const { wage, minutes } of parts) if (minutes > 0) byWage.set(wage, (byWage.get(wage) || 0) + minutes);
+  let amount = 0, minutes = 0;
+  const how = [];
+  for (const [wage, min] of byWage) {
+    amount += Math.ceil((min * wage * rateNum) / (60 * rateDen));
+    minutes += min;
+    how.push(`${formatWon(wage)} × ${formatMinutes(min)}${rateDen === 1 ? '' : ` × ${rateNum / rateDen}`}`);
+  }
+  return { label, amount, minutes, how: how.join(' + ') };
+}
+
+// 하루 8시간·한 주 기준을 넘은 분을 날짜별로 나눈다
+function overtimeByDate(weekShifts, weekLimit) {
+  const byDate = new Map();
+  for (const s of weekShifts) byDate.set(s.date, (byDate.get(s.date) || 0) + shiftNet(s));
+  const result = new Map();
+  let regular = 0;
+  for (const date of [...byDate.keys()].sort()) {
+    const day = byDate.get(date);
+    const dayRegular = Math.min(day, FULL_DAY);
+    const allowed = Math.min(dayRegular, Math.max(0, weekLimit - regular));
+    regular += allowed;
+    result.set(date, day - allowed);
+  }
+  return result;
+}
+
+function groupByWeek(shifts) {
+  const weeks = new Map();
+  for (const s of shifts) {
+    const start = weekStartOf(s.date);
+    if (!weeks.has(start)) weeks.set(start, []);
+    weeks.get(start).push(s);
+  }
+  return new Map([...weeks].sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+// 주휴수당은 사장이 고른 주에만, 그 주 일요일이 속한 달에 준다
+function listHolidayWeeks(member, weeks, chosen, month) {
+  const list = [];
+  for (const [start, shifts] of weeks) {
+    const sunday = addDays(start, 6);
+    if (sunday.slice(0, 7) !== month) continue;
+    const worked = shifts.reduce((sum, s) => sum + shiftNet(s), 0);
+    const basis = member.weeklyMin > 0 ? member.weeklyMin : worked;
+    const eligible = worked > 0 && basis >= HOLIDAY_MIN_WEEK;
+    const paid = eligible && chosen.has(start);
+    const minutes = paid ? Math.round(Math.min(basis, FULL_WEEK) / 5) : 0;
+    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wageOn(member.wages, sunday) });
+  }
+  return list;
+}
+
+function computePay({ member, shifts, holidayWeeks = [], adjustments = [], settings, month }) {
+  const range = monthRange(month);
+  const mine = shifts.filter((s) => s.memberId === member.id && s.date >= range.from && s.date <= range.to);
+  const inMonth = mine.filter((s) => s.date.startsWith(month));
+  const wage = (date) => wageOn(member.wages, date);
+  const weeks = groupByWeek(mine);
+
+  const base = wageLine('기본급', inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNet(s) })));
+  const chosen = new Set(holidayWeeks.filter((w) => w.memberId === member.id).map((w) => w.weekStart));
+  const holidays = listHolidayWeeks(member, weeks, chosen, month);
+  const earnings = [base, wageLine('주휴수당', holidays)];
+
+  let overtimeMin = 0, nightMin = 0;
+  const overtimeParts = [];
+  const weekLimit = member.weeklyMin > 0 ? Math.min(member.weeklyMin, FULL_WEEK) : FULL_WEEK;
+  for (const weekShifts of weeks.values())
+    for (const [date, minutes] of overtimeByDate(weekShifts, weekLimit))
+      if (date.startsWith(month)) { overtimeMin += minutes; overtimeParts.push({ wage: wage(date), minutes }); }
+  const nightParts = inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNight(s) }));
+  nightMin = nightParts.reduce((sum, p) => sum + p.minutes, 0);
+  if (settings.fiveOrMore) earnings.push(wageLine('연장 가산수당', overtimeParts, 1, 2), wageLine('야간 가산수당', nightParts, 1, 2));
+
+  const extras = adjustments.filter((a) => a.memberId === member.id && a.month === month);
+  for (const a of extras) if (a.amount > 0) earnings.push({ label: a.label, amount: a.amount, minutes: 0, how: '추가 지급' });
+
+  const shown = earnings.filter((e, i) => i === 0 || e.amount > 0);
+  const gross = shown.reduce((sum, e) => sum + e.amount, 0);
+  const deductions = deductionsFor(member.deduction, gross, month, settings.rates);
+  for (const a of extras) if (a.amount < 0) deductions.push({ label: a.label, amount: -a.amount, how: '추가 공제' });
+  const deducted = deductions.reduce((sum, d) => sum + d.amount, 0);
+
+  return {
+    month, earnings: shown, deductions, gross, deducted, net: gross - deducted,
+    workDays: new Set(inMonth.map((s) => s.date)).size,
+    workMin: base.minutes, overtimeMin, nightMin, holidays,
+    pending: inMonth.filter((s) => s.change).length,
+  };
+}
+
+// ── src/core/payslip.js ──
+// 급여명세서 만들기: 법정 기재사항을 담은 자료와 메일용 HTML
+
+
+
+function buildPayslip(member, pay, settings) {
+  return {
+    storeName: settings.storeName, month: pay.month, payday: paydayOf(pay.month, settings.payday),
+    name: member.name, birth: member.birth, workDays: pay.workDays, workMin: pay.workMin,
+    overtimeMin: pay.overtimeMin, nightMin: pay.nightMin,
+    earnings: pay.earnings, deductions: pay.deductions, gross: pay.gross, deducted: pay.deducted, net: pay.net,
+  };
+}
+
+// 메일 앱은 <style>을 지우는 일이 많아 모양을 태그마다 직접 적는다
+function payslipHtml(slip) {
+  const cell = 'padding:10px 0;border-bottom:1px solid #dfe5f0;vertical-align:top;';
+  const row = (label, value, how) =>
+    `<tr><td style="${cell}text-align:left">${esc(label)}${how ? `<div style="font-size:12px;color:#5c6780">${esc(how)}</div>` : ''}</td>` +
+    `<td style="${cell}text-align:right;white-space:nowrap">${esc(value)}</td></tr>`;
+  const table = (title, rows) =>
+    `<h3 style="margin:24px 0 4px;font-size:15px;color:#24407a">${title}</h3>` +
+    `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:15px;color:#141b2b">${rows}</table>`;
+  const money = (list) => list.map((l) => row(l.label, formatWon(l.amount), l.how)).join('');
+
+  return `<div style="max-width:520px;margin:0 auto;background:#fff;color:#141b2b;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;line-height:1.5">
+<div style="background:#24407a;color:#fff;padding:24px">
+<div style="font-size:14px">${esc(slip.storeName)}</div>
+<div style="font-size:20px;font-weight:700">${formatMonth(slip.month)} 급여명세서</div>
+<div style="font-size:30px;font-weight:700;margin-top:12px">${formatWon(slip.net)}</div>
+<div style="font-size:14px">${esc(slip.name)} 님 실수령액</div></div>
+<div style="padding:8px 24px 24px">
+${table('근무 정보', row('성명', slip.name) + (slip.birth ? row('생년월일', slip.birth) : '') + row('임금 지급일', slip.payday) +
+    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)) +
+    row('연장근로 / 야간근로', `${formatMinutes(slip.overtimeMin)} / ${formatMinutes(slip.nightMin)}`))}
+${table('지급 내역', money(slip.earnings) + row('지급 합계', formatWon(slip.gross)))}
+${table('공제 내역', (money(slip.deductions) || row('공제 없음', '0원')) + row('공제 합계', formatWon(slip.deducted)))}
+</div></div>`;
+}
+
+// ── src/server/settlement.js ──
+// 월 정산: 주휴수당 줄 주 고르기, 추가 지급·공제, 급여명세서 발송
+
+
+
+
+
+
+
+function setHolidayWeek(ctx, me, p) {
+  const worker = findWorker(ctx, p.memberId);
+  const weekStart = weekStartOf(cleanDate(p.weekStart));
+  const saved = ctx.store.all('weeks').find((w) => w.memberId === worker.id && w.weekStart === weekStart);
+  if (p.paid && !saved) ctx.store.insert('weeks', { id: ctx.newId(), memberId: worker.id, weekStart });
+  if (!p.paid && saved) ctx.store.remove('weeks', saved.id);
+}
+
+function addAdjustment(ctx, me, p) {
+  const label = cleanText(p.label, 20);
+  need(label, '항목 이름을 입력해 주세요.');
+  const amount = cleanInt(p.amount, 1, 100000000, '금액을 확인해 주세요.');
+  ctx.store.insert('adjustments', { id: ctx.newId(), memberId: findWorker(ctx, p.memberId).id, month: cleanMonth(p.month), label, amount: p.minus ? -amount : amount });
+}
+
+function removeAdjustment(ctx, me, p) {
+  need(ctx.store.all('adjustments').some((a) => a.id === p.id), '항목을 찾을 수 없습니다.');
+  ctx.store.remove('adjustments', p.id);
+}
+
+// 한 명이 실패해도 나머지는 계속 보내고, 사람별 결과를 돌려준다
+function sendPayslips(ctx, me, p) {
+  const month = cleanMonth(p.month);
+  const settings = readSettings(ctx);
+  const [shifts, holidayWeeks, adjustments] = ['shifts', 'weeks', 'adjustments'].map((t) => ctx.store.all(t));
+  need(Array.isArray(p.memberIds) && p.memberIds.length, '보낼 사람을 골라 주세요.');
+  const results = [...new Set(p.memberIds)].map((id) => {
+    const member = findWorker(ctx, id);
+    const pay = computePay({ member, shifts, holidayWeeks, adjustments, settings, month });
+    const slip = buildPayslip(member, pay, settings);
+    if (pay.gross <= 0) return { name: member.name, ok: false, reason: '지급할 급여가 없음' };
+    if (pay.net < 0) return { name: member.name, ok: false, reason: '공제가 지급액보다 많음' };
+    try {
+      ctx.mail({ to: member.email, replyTo: me.email, fromName: settings.storeName, subject: `${settings.storeName} ${formatMonth(month)} 급여명세서`, html: payslipHtml(slip) });
+    } catch (error) {
+      return { name: member.name, ok: false, reason: '메일 발송 실패' };
+    }
+    ctx.store.insert('payslips', { id: ctx.newId(), memberId: id, month, sentAt: new Date(ctx.now()).toISOString(), net: pay.net, slip });
+    return { name: member.name, ok: true };
+  });
+  return { results };
+}
+
+// ── src/server/stores.js ──
+// 사장님 가입: 운영자가 나눠 준 가입 코드로 매장을 만들고, 이메일 번호로 본인 확인을 한다
+
+
+
+function signUpStore(ctx, p) {
+  findCode(ctx, p.code, ['signup']);
+  const storeName = cleanName(p.storeName), name = cleanName(p.name), email = cleanEmail(p.email);
+  const createdAt = new Date(ctx.now()).toISOString();
+  // 번호를 입력하지 않고 다시 가입하면 먼저 만든 매장을 이어 쓴다
+  const waiting = ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'invited' && m.email === email);
+  if (waiting) {
+    ctx.store.update('stores', waiting.storeId, { storeName });
+    ctx.store.update('members', waiting.id, { name });
+  } else {
+    const storeId = ctx.newId();
+    ctx.store.insert('stores', { id: storeId, storeName, fiveOrMore: false, payday: 1, rates: {}, createdAt });
+    ctx.store.insert('members', { id: ctx.newId(), storeId, role: 'owner', name, email, status: 'invited', wages: [], weeklyMin: 0, deduction: 'none', createdAt });
+  }
+  sendDeviceCodes(ctx, email);
+}
+
+// ── src/server/store-scope.js ──
+// 매장별 자료 분리: 로그인한 사람의 매장 자료만 읽고 쓰게 감싼다
+function scopeStore(store, storeId) {
+  const belongs = (table, row) => (table === 'stores' ? row.id : row.storeId) === storeId;
+  const check = (table, id) => {
+    if (!store.all(table).some((r) => r.id === id && belongs(table, r))) throw new Error(`다른 매장 자료: ${table}`);
+  };
+  return {
+    all: (table) => store.all(table).filter((r) => belongs(table, r)),
+    insert: (table, row) => store.insert(table, { ...row, storeId }),
+    update(table, id, patch) { check(table, id); store.update(table, id, patch); },
+    remove(table, id) { check(table, id); store.remove(table, id); },
+  };
+}
+
+// ── src/server/load.js ──
+// 한 달 화면에 필요한 자료를 한 번에 보낸다. 알바생에게는 본인 자료만 보낸다.
+
+
+
+
+function loadMonth(ctx, me, p) {
+  const month = cleanMonth(p.month);
+  const { from, to } = monthRange(month);
+  const isOwner = me.role === 'owner';
+  const mine = (r) => isOwner || r.memberId === me.id;
+  const shifts = ctx.store.all('shifts').filter(mine);
+  return {
+    me, month, settings: readSettings(ctx),
+    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
+    devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
+    shifts: shifts.filter((s) => s.date >= from && s.date <= to),
+    requests: shifts.filter((s) => s.change),
+    holidayWeeks: ctx.store.all('weeks').filter(mine),
+    adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && a.month === month),
+    payslips: ctx.store.all('payslips').filter((s) => mine(s) && s.month === month),
+  };
+}
+
+// ── src/server/api.js ──
+// 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
+
+
+
+
+
+
+
+
+
+
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice };
+const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+
+const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
+
+function handleRequest(ctx, request) {
+  try {
+    const { action, token, payload = {} } = request || {};
+    const open = pick(PUBLIC_ACTIONS, action);
+    if (open) return { ok: true, data: open(ctx, payload) ?? null };
+    const me = memberByToken(ctx, token);
+    if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
+    const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
+    need(run, '사용할 수 없는 기능입니다.');
+    return { ok: true, data: run({ ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) }, me, payload) ?? null };
+  } catch (error) {
+    if (error instanceof UserError) return { ok: false, error: error.message };
+    ctx.log(error);
+    return { ok: false, error: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
+  }
+}
+
+// ── src/server/apps-script.js ──
+// Google Apps Script 연결부: 시트에 저장하고 구글 계정으로 메일을 보낸다
+
+
+
+
+
+function sheetStore() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  const cache = {};
+  const open = (table) => {
+    if (cache[table]) return cache[table];
+    const keys = Object.keys(TABLES[table]);
+    let sheet = book.getSheetByName(table);
+    if (!sheet) {
+      sheet = book.insertSheet(table);
+      sheet.getRange(1, 1, sheet.getMaxRows(), keys.length).setNumberFormat('@');
+      sheet.getRange(1, 1, 1, keys.length).setValues([keys]);
+      sheet.setFrozenRows(1);
+    }
+    const last = sheet.getLastRow();
+    const rows = last > 1 ? sheet.getRange(2, 1, last - 1, keys.length).getDisplayValues() : [];
+    return (cache[table] = { sheet, keys, rows });
+  };
+  const toCells = (table, row) => open(table).keys.map((k) => encodeCell(TABLES[table][k], row[k]));
+  const write = (t, index, cells) => t.sheet.getRange(index + 2, 1, 1, cells.length).setNumberFormat('@').setValues([cells]);
+  const indexOf = (t, id) => {
+    const i = t.rows.findIndex((r) => r[0] === id);
+    if (i < 0) throw new Error('row not found');
+    return i;
+  };
+  return {
+    all: (table) => {
+      const t = open(table);
+      return t.rows.map((r) => Object.fromEntries(t.keys.map((k, i) => [k, decodeCell(TABLES[table][k], r[i])])));
+    },
+    insert(table, row) {
+      const t = open(table), cells = toCells(table, row);
+      t.rows.push(cells);
+      if (t.rows.length + 1 > t.sheet.getMaxRows()) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 200);
+      write(t, t.rows.length - 1, cells);
+    },
+    update(table, id, patch) {
+      const t = open(table), i = indexOf(t, id);
+      t.rows[i] = t.keys.map((k, c) => (k in patch ? encodeCell(TABLES[table][k], patch[k]) : t.rows[i][c]));
+      write(t, i, t.rows[i]);
+    },
+    remove(table, id) {
+      const t = open(table), i = indexOf(t, id);
+      // 마지막 줄까지 지우면 시트가 거부하므로 여유 줄을 먼저 만든다
+      if (t.sheet.getMaxRows() <= 2) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
+      t.sheet.deleteRow(i + 2);
+      t.rows.splice(i, 1);
+    },
+  };
+}
+
+function appsScriptContext() {
+  const hash = (text) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+  return {
+    store: sheetStore(),
+    appUrl: APP_URL,
+    now: () => Date.now(),
+    newId: () => Utilities.getUuid().replace(/-/g, ''),
+    randomInt: (max) => parseInt(hash(Utilities.getUuid() + Utilities.getUuid()).slice(0, 12), 16) % max,
+    hash,
+    log: (error) => console.error(error && error.stack ? error.stack : error),
+    mail: ({ to, subject, html, replyTo, fromName }) => MailApp.sendEmail({ to, subject, htmlBody: html, ...(replyTo ? { replyTo } : {}), ...(fromName ? { name: fromName } : {}) }),
+  };
+}
+
+// 앱에서 오는 요청. 동시에 저장해도 섞이지 않게 한 번에 하나씩 처리한다.
+function doPost(e) {
+  const reply = (body) => ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return reply({ ok: false, error: '지금 사용이 많습니다. 다시 시도해 주세요.' });
+  try {
+    const response = handleRequest(appsScriptContext(), JSON.parse(e.postData.contents));
+    SpreadsheetApp.flush();
+    return reply(response);
+  } catch (error) {
+    console.error(error);
+    return reply({ ok: false, error: '요청을 읽지 못했습니다.' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return ContentService.createTextOutput('근무기록 서버가 켜져 있습니다.');
+}
+
+// 운영자가 실행: 표를 만들고 사장님들에게 나눠 줄 가입 코드를 실행 로그에 보여 준다.
+// 다시 실행하면 새 코드가 나오고 이전 가입 코드는 쓸 수 없게 된다.
+function setup() {
+  const ctx = appsScriptContext();
+  Object.keys(TABLES).forEach((table) => ctx.store.all(table));
+  console.log('사장님 가입 코드: ' + issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'));
+  console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
+}

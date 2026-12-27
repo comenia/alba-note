@@ -1,0 +1,50 @@
+// 아래에서 올라오는 창, 확인 창, 안내 문구
+import { esc } from '../core/html.js';
+
+export const $ = (selector, root = document) => root.querySelector(selector);
+
+// 창을 닫거나 다시 그려도 안내 문구가 사라지지 않게 바깥으로 옮긴다
+function keepToast() { document.body.append($('#toast')); }
+
+export function openSheet(title, body) {
+  const sheet = $('#sheet');
+  keepToast();
+  sheet.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="plain" data-do="closeSheet">닫기</button></header><div class="sheet-body">${body}</div>`;
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+export function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
+
+export function askConfirm(message, yes = '확인') {
+  const box = $('#confirm');
+  keepToast();
+  box.innerHTML = `<p>${message}</p><div class="row"><button type="button" value="no">취소</button><button type="button" class="primary" value="yes">${esc(yes)}</button></div>`;
+  box.showModal();
+  return new Promise((resolve) => {
+    box.onclick = (e) => { const b = e.target.closest('button'); if (b) { box.close(b.value); } };
+    box.onclose = () => { resolve(box.returnValue === 'yes'); box.returnValue = ''; };
+  });
+}
+
+let toastTimer;
+export function toast(message, bad = false) {
+  const el = $('#toast');
+  // 열린 창 위에도 보이도록 맨 위 창 안으로 옮긴다
+  ($('#confirm[open]') || $('#sheet[open]') || document.body).append(el);
+  el.textContent = message;
+  el.className = bad ? 'show bad' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
+}
+
+export function setBusy(on) {
+  document.body.classList.toggle('busy', on);
+}
+
+export function field(id, label, attrs, hint = '') {
+  return `<label for="${id}">${label}<input id="${id}" name="${id}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
+}
+export function select(id, label, options, value, hint = '') {
+  return `<label for="${id}">${label}<select id="${id}" name="${id}">${options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
+}
+export const val = (v) => `value="${esc(v)}"`;

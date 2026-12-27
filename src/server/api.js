@@ -1,0 +1,33 @@
+// 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
+import { UserError, need } from './validate.js';
+import { joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, disconnectDevice, memberByToken } from './devices.js';
+import { inviteMember, reinviteMember, saveMember, leaveMember, saveProfile } from './members.js';
+import { addShift, requestEdit, requestDelete, answerChange, cancelChange } from './shifts.js';
+import { setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips } from './settlement.js';
+import { signUpStore } from './stores.js';
+import { scopeStore } from './store-scope.js';
+import { saveSettings } from './settings.js';
+import { loadMonth } from './load.js';
+
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, saveProfile, disconnectDevice };
+const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+
+const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
+
+export function handleRequest(ctx, request) {
+  try {
+    const { action, token, payload = {} } = request || {};
+    const open = pick(PUBLIC_ACTIONS, action);
+    if (open) return { ok: true, data: open(ctx, payload) ?? null };
+    const me = memberByToken(ctx, token);
+    if (!me) return { ok: false, signedOut: true, error: '이 폰은 연결되어 있지 않습니다. 다시 연결해 주세요.' };
+    const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
+    need(run, '사용할 수 없는 기능입니다.');
+    return { ok: true, data: run({ ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) }, me, payload) ?? null };
+  } catch (error) {
+    if (error instanceof UserError) return { ok: false, error: error.message };
+    ctx.log(error);
+    return { ok: false, error: '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
+  }
+}

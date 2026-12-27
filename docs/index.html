@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>알바노트</title>
+<meta name="claude:search" content="카페 사장과 알바생이 달력에 근무시간을 분 단위로 기록하고 월급을 정산하는 앱. 근무 수정 승인, 주휴수당 계산, 급여명세서 발송, 폰 연결을 할 수 있다. 짙은 파랑과 흰색 화면. 알바 근무표, 급여 계산기.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#24407a">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="알바노트">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+/* 색: 이디야 매장의 짙은 파랑을 중심으로 흰 바탕을 쓴다 */
+:root{color-scheme:light dark;--navy:#24407a;--on-navy:#fff;--bg:light-dark(#fff,#0e1628);--ink:light-dark(#141b2b,#eef2fb);--mute:light-dark(#56617a,#a9b5cf);--line:light-dark(#dde3ef,#2a3858);--soft:light-dark(#edf2fb,#18243f);--link:light-dark(#24407a,#a9c4ff);--red:light-dark(#c0322b,#ff9a90);--amber:light-dark(#8a5300,#ffc46b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}select{padding-right:34px!important;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(-45deg,transparent 50%,var(--mute) 50%)!important;background-size:7px 7px!important;background-position:right 19px center,right 12px center!important;background-repeat:no-repeat!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+h2{font-size:18px;line-height:1.3}h3{font-size:16px;margin:28px 0 8px}
+small,.note{color:var(--mute);font-size:13px}.note{margin-top:10px}em{font-style:normal;color:var(--mute);font-size:13px}
+.ok{color:var(--link)}.warn{color:var(--amber)}
+button{font:inherit;color:var(--link);background:var(--soft);border:0;border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer;font-weight:600;transition:transform .12s ease-out}
+button:active{transform:scale(.98)}
+button.primary{background:var(--navy);color:var(--on-navy)}button.big{width:100%;min-height:52px;margin-top:12px}
+button.plain{background:none;font-weight:500}.danger{color:var(--red)}
+:focus-visible{outline:3px solid #6fa0ff;outline-offset:2px}
+label{display:block;margin-top:16px;font-size:14px;font-weight:600}label small{display:block;font-weight:400;margin-top:4px}
+input,select{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 12px;font:inherit;font-size:16px;font-weight:400;color:var(--ink);background:var(--bg);border:1px solid light-dark(#8b97b0,#5c6d94);border-radius:10px;-webkit-appearance:none;appearance:none}
+input:disabled{background:var(--soft);color:var(--mute)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px}.check input{width:22px;min-height:22px;height:22px;margin:0;padding:0;flex:none;appearance:auto;-webkit-appearance:auto;accent-color:var(--navy)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}.row{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}
+.lead{margin:0 0 8px}.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.quick button{font-size:14px;font-weight:500}
+.sum{margin-top:16px;font-weight:600;color:var(--link)}.code{font-size:22px;letter-spacing:.08em}
+
+.top{background:var(--navy);color:var(--on-navy);padding:max(12px,env(safe-area-inset-top)) 16px 0}
+.bar{display:flex;justify-content:space-between;gap:12px;font-size:14px;max-width:1080px;margin:auto}
+.month{display:flex;align-items:center;justify-content:space-between;max-width:1080px;margin:4px auto 0}.month h1{font-size:24px}
+.month button{background:none;color:inherit;width:44px;padding:10px}svg{display:block;width:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+.summary{margin-top:-1px;background:var(--navy);color:var(--on-navy);padding:8px max(16px,calc((100vw - 1080px)/2)) 20px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.summary.one{grid-template-columns:1fr}.summary small{display:block;color:#cbd8f3}.summary strong{font-size:22px;line-height:1.2}.summary.one strong{font-size:32px}
+
+.cols{max-width:1080px;margin:auto}.cal{padding:8px 6px 0}
+.dow,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.dow span{text-align:center;font-size:13px;color:var(--mute);padding:6px 0}
+.grid{border-top:1px solid var(--line)}
+.day{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:82px;padding:4px 1px;border-radius:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-weight:500}
+.day:active{transform:none}.num{align-self:center;width:24px;height:24px;border-radius:50%;font-size:14px;line-height:24px;text-align:center}
+.sun .num{color:var(--red)}.sat .num{color:var(--link)}.today .num{background:var(--navy);color:#fff}.picked{background:var(--soft)}
+.chip{display:block;overflow:hidden;white-space:nowrap;text-align:center;font-size:11px;line-height:17px;letter-spacing:-.03em;border-radius:4px;background:var(--c);color:var(--ink)}
+.chip b{font-weight:700}.chip.waiting{background:none;box-shadow:inset 0 0 0 1.5px var(--amber)}.more{font-size:12px;color:var(--mute)}
+.c0{--c:light-dark(#cfe0ff,#2c4f92)}.c1{--c:light-dark(#ffe0b8,#7a4e14)}.c2{--c:light-dark(#cdeed8,#1f6141)}.c3{--c:light-dark(#f8d2df,#7d2f4b)}.c4{--c:light-dark(#dfd6fa,#4e3f8c)}.c5{--c:light-dark(#c9edf2,#175f6b)}.c6{--c:light-dark(#f3ecae,#655a12)}.c7{--c:light-dark(#e2dcd5,#58504a)}
+.panel,.page{padding:20px 16px;max-width:640px;margin:auto}.panel .empty,.list .empty{padding:16px 0;color:var(--mute)}
+.shift{display:flex;width:100%;align-items:center;gap:12px;text-align:left;background:none;color:var(--ink);border-radius:0;border-bottom:1px solid var(--line);padding:12px 0;font-weight:400}
+.shift>span:not(.end){flex:1}.shift small{display:block}.end{text-align:right;flex:none}.end em{display:block}.dot{width:14px;height:14px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #0003;flex:none}
+.requests{padding:16px;background:light-dark(#fff4dc,#3a2c10)}.request{padding-top:12px}.request+.request{border-top:1px solid light-dark(#ecd7a4,#5f4a1e);margin-top:12px}
+.request div:first-child>*{display:block}.request s{color:var(--mute)}.request .row button:not(.primary){background:var(--bg)}.request em{flex:1}
+.weeks li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:6px 0;min-height:52px}.weeks span{flex:1}.weeks small{display:block}.weeks .check{margin:0}
+.page h2+form label:first-child{margin-top:8px}.page form+h2,.page ul+h2{margin-top:40px}
+.slip{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;color:#141b2b}.mail{margin-bottom:24px}.mail small{display:block;margin-bottom:8px}.mail .slip>p{padding:12px 16px}
+nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--line);padding:4px 8px max(4px,env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:160px;background:none;color:var(--mute);min-height:52px}nav [aria-current]{color:var(--link);background:var(--soft);font-weight:700}
+
+.guide{background:var(--soft);border-radius:14px;padding:16px;margin-bottom:20px}.guide ol{margin:8px 0;padding-left:22px}.guide .code{color:var(--link)}.button{display:block;text-align:center;background:var(--navy);color:var(--on-navy);border-radius:10px;padding:13px;margin-top:12px;font-weight:600;text-decoration:none}
+.welcome{max-width:440px;margin:auto;padding:48px 20px}.welcome h1{font-size:34px;margin-bottom:12px}
+.mark{display:grid;grid-template-columns:repeat(3,18px);gap:6px;padding:26px 14px 14px;width:max-content;background:var(--navy);border-radius:16px;margin-bottom:20px}.mark i{height:18px;border-radius:5px;background:#fff}.mark i:nth-child(2),.mark i:nth-child(4){background:#7fb0ff}
+dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{background:#0a122599}
+#sheet{position:fixed;inset:auto 0 0;width:min(100%,560px);max-width:none;max-height:92dvh;margin:0 auto;padding:0 20px calc(24px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;overflow:auto;overscroll-behavior:contain}
+#sheet[open]{animation:rise .22s cubic-bezier(.2,.8,.2,1)}@keyframes rise{from{transform:translateY(24px);opacity:0}}
+#sheet>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;background:var(--bg);padding:12px 0;margin-right:-10px}
+#confirm{width:min(calc(100% - 40px),380px);border-radius:16px;padding:22px}
+#toast{position:fixed;z-index:9;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,12px);width:max-content;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:#101a33;color:#fff;font-size:15px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+#toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:#9c241e}
+.busy::before{content:"";position:fixed;z-index:10;inset:0 0 auto;height:3px;background:#7fb0ff;animation:load 1s infinite}@keyframes load{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#demo{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:8px 10px;background:light-dark(#dfe8f9,#0a1020)}#demo button{font-size:14px;padding:6px 10px;background:none}#demo p{width:100%;font-size:13px;color:var(--mute);padding:0 10px}#demo .phones{display:flex}#demo [aria-pressed=true]{background:var(--navy);color:#fff}
+@media(min-width:900px){.cols{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:24px;padding:12px 16px}.panel{margin:0;width:100%}.day{min-height:108px}.chip{font-size:14px;line-height:22px}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+<dialog id="sheet"></dialog>
+<dialog id="confirm"></dialog>
+<div id="toast" role="status"></div>
+<script>
+{
+// ── src/core/time.js ──
+// 날짜(YYYY-MM-DD)·시각(HH:MM)을 분 단위로 다루는 도구
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function toMinutes(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function addDays(date, days) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// 0=일요일 … 6=토요일
+function dayOfWeek(date) {
+  return new Date(date + 'T00:00:00Z').getUTCDay();
+}
+
+// 한 주는 월요일에 시작해 일요일에 끝난다
+function weekStartOf(date) {
+  return addDays(date, -((dayOfWeek(date) + 6) % 7));
+}
+
+function addMonths(month, count) {
+  const [y, m] = month.split('-').map(Number);
+  const total = y * 12 + m - 1 + count;
+  return `${Math.floor(total / 12)}-${pad2((total % 12) + 1)}`;
+}
+
+function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+function monthDates(month) {
+  return Array.from({ length: daysInMonth(month) }, (_, i) => `${month}-${pad2(i + 1)}`);
+}
+
+// 월을 걸치는 주까지 계산하도록 앞뒤 한 주를 더한 범위
+function monthRange(month) {
+  return { from: addDays(`${month}-01`, -7), to: addDays(`${month}-${pad2(daysInMonth(month))}`, 7) };
+}
+
+// 급여일: 근무한 달의 다음 달 n일 (말일보다 크면 말일)
+function paydayOf(month, day) {
+  const next = addMonths(month, 1);
+  return `${next}-${pad2(Math.min(day, daysInMonth(next)))}`;
+}
+
+function isDate(text) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) && addDays(text, 0) === text;
+}
+const isTime = (text) => /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+const isMonth = (text) => /^\d{4}-(0[1-9]|1[0-2])$/.test(text);
+
+function formatMinutes(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  if (!h) return `${m}분`;
+  return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+const formatShort = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`;
+const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g, ',')}원`;
+const formatMonth = (month) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`;
+function formatDay(date) {
+  return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${'일월화수목금토'[dayOfWeek(date)]})`;
+}
+
+// ── src/core/shift-time.js ──
+// 근무 한 건의 길이와 야간 시간 계산
+
+
+const DAY = 1440;
+
+// 끝 시각이 시작보다 이르거나 같으면 다음 날 끝난 것으로 본다
+function shiftSpan(shift) {
+  const start = toMinutes(shift.start);
+  let end = toMinutes(shift.end);
+  if (end <= start) end += DAY;
+  return { start, end, gross: end - start };
+}
+
+function shiftNet(shift) {
+  return Math.max(0, shiftSpan(shift).gross - (shift.breakMin || 0));
+}
+
+// 22:00~06:00과 겹치는 분. 휴게가 언제였는지는 모르므로 야간에서 빼지 않는다(실근무 시간까지만 인정)
+function shiftNight(shift) {
+  const { start, end } = shiftSpan(shift);
+  const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
+  const night = overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
+  return Math.min(night, shiftNet(shift));
+}
+
+// 법정 최소 휴게시간: 4시간 이상 30분, 8시간 이상 60분
+function legalBreak(netMin) {
+  return netMin >= 480 ? 60 : netMin >= 240 ? 30 : 0;
+}
+
+function shiftsOverlap(a, b, dayGap) {
+  const x = shiftSpan(a), y = shiftSpan(b), shift = dayGap * DAY;
+  return x.start < y.end + shift && y.start + shift < x.end;
+}
+
+// ── src/core/pay-rates.js ──
+// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 여기에 한 줄 추가하거나 앱 설정에서 고친다.
+// 2027 고용보험은 1.0% 인상안이 아직 공포 전이라 0.9%로 둔다(2026-12-27 확인).
+const RATES_BY_YEAR = {
+  2026: { minWage: 10320, pension: 4.75, health: 3.595, care: 13.14, employment: 0.9 },
+  2027: { minWage: 10700, pension: 5.0, health: 3.595, care: 13.9, employment: 0.9 },
+};
+
+// 국민연금 기준소득월액 하한·상한 (적용 시작 월 순서)
+const PENSION_LIMITS = [
+  { from: '2025-07', min: 400000, max: 6370000 },
+  { from: '2026-07', min: 410000, max: 6590000 },
+];
+
+function ratesFor(year, overrides = {}) {
+  const years = Object.keys(RATES_BY_YEAR).map(Number);
+  const nearest = Math.max(Math.min(...years), Math.min(Number(year), Math.max(...years)));
+  return { ...RATES_BY_YEAR[nearest], ...(overrides[year] || {}) };
+}
+
+function pensionBase(pay, month) {
+  const limit = PENSION_LIMITS.filter((l) => l.from <= month).pop() || PENSION_LIMITS[0];
+  return Math.min(limit.max, Math.max(limit.min, Math.floor(pay / 1000) * 1000));
+}
+
+// ── src/core/deductions.js ──
+// 공제 방식별 공제 항목 계산 (원 단위, 10원 미만 버림)
+
+
+const DEDUCTION_TYPES = {
+  none: '공제 없음',
+  biz33: '3.3% 공제',
+  employment: '고용보험만',
+  insured: '4대보험',
+};
+
+// 요율을 정수로 바꿔 곱해 소수 오차를 막는다
+function percentOf(amount, percent) {
+  return Math.floor((amount * Math.round(percent * 10000)) / 1000000 / 10) * 10;
+}
+
+function deductionsFor(type, pay, month, overrides) {
+  if (pay <= 0) return [];
+  const rate = ratesFor(month.slice(0, 4), overrides);
+  const line = (label, amount, how) => ({ label, amount, how });
+
+  if (type === 'biz33') {
+    const income = percentOf(pay, 3);
+    return [line('소득세', income, '지급액의 3%'), line('지방소득세', percentOf(income, 10), '소득세의 10%')];
+  }
+  const employment = line('고용보험', percentOf(pay, rate.employment), `지급액의 ${rate.employment}%`);
+  if (type === 'employment') return [employment];
+  if (type === 'insured') {
+    const health = percentOf(pay, rate.health);
+    return [
+      line('국민연금', percentOf(pensionBase(pay, month), rate.pension), `기준소득월액의 ${rate.pension}%`),
+      line('건강보험', health, `지급액의 ${rate.health}%`),
+      line('장기요양보험', percentOf(health, rate.care), `건강보험료의 ${rate.care}%`),
+      employment,
+    ];
+  }
+  return [];
+}
+
+// ── src/core/payroll.js ──
+// 알바생 한 명의 한 달 급여 계산: 기본급, 주휴수당, 가산수당, 추가 지급·공제
+
+
+
+
+const FULL_WEEK = 2400; // 주 40시간
+const FULL_DAY = 480; // 하루 8시간
+const HOLIDAY_MIN_WEEK = 900; // 주휴수당 기준 주 15시간
+
+// 그 날짜에 적용되는 시급. 시급은 적용 시작일과 함께 쌓아 둔다.
+function wageOn(wages, date) {
+  const sorted = [...(wages || [])].sort((a, b) => (a.from < b.from ? -1 : 1));
+  const past = sorted.filter((w) => w.from <= date);
+  return Number((past.pop() || sorted[0] || { wage: 0 }).wage);
+}
+
+// 같은 시급끼리 분을 모아 금액과 계산식을 만든다. 1원 미만은 올린다.
+function wageLine(label, parts, rateNum = 1, rateDen = 1) {
+  const byWage = new Map();
+  for (const { wage, minutes } of parts) if (minutes > 0) byWage.set(wage, (byWage.get(wage) || 0) + minutes);
+  let amount = 0, minutes = 0;
+  const how = [];
+  for (const [wage, min] of byWage) {
+    amount += Math.ceil((min * wage * rateNum) / (60 * rateDen));
+    minutes += min;
+    how.push(`${formatWon(wage)} × ${formatMinutes(min)}${rateDen === 1 ? '' : ` × ${rateNum / rateDen}`}`);
+  }
+  return { label, amount, minutes, how: how.join(' + ') };
+}
+
+// 하루 8시간·한 주 기준을 넘은 분을 날짜별로 나눈다
+function overtimeByDate(weekShifts, weekLimit) {
+  const byDate = new Map();
+  for (const s of weekShifts) byDate.set(s.date, (byDate.get(s.date) || 0) + shiftNet(s));
+  const result = new Map();
+  let regular = 0;
+  for (const date of [...byDate.keys()].sort()) {
+    const day = byDate.get(date);
+    const dayRegular = Math.min(day, FULL_DAY);
+    const allowed = Math.min(dayRegular, Math.max(0, weekLimit - regular));
+    regular += allowed;
+    result.set(date, day - allowed);
+  }
+  return result;
+}
+
+function groupByWeek(shifts) {
+  const weeks = new Map();
+  for (const s of shifts) {
+    const start = weekStartOf(s.date);
+    if (!weeks.has(start)) weeks.set(start, []);
+    weeks.get(start).push(s);
+  }
+  return new Map([...weeks].sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+// 주휴수당은 사장이 고른 주에만, 그 주 일요일이 속한 달에 준다
+function listHolidayWeeks(member, weeks, chosen, month) {
+  const list = [];
+  for (const [start, shifts] of weeks) {
+    const sunday = addDays(start, 6);
+    if (sunday.slice(0, 7) !== month) continue;
+    const worked = shifts.reduce((sum, s) => sum + shiftNet(s), 0);
+    const basis = member.weeklyMin > 0 ? member.weeklyMin : worked;
+    const eligible = worked > 0 && basis >= HOLIDAY_MIN_WEEK;
+    const paid = eligible && chosen.has(start);
+    const minutes = paid ? Math.round(Math.min(basis, FULL_WEEK) / 5) : 0;
+    list.push({ start, end: sunday, worked, basis, eligible, paid, minutes, wage: wageOn(member.wages, sunday) });
+  }
+  return list;
+}
+
+function computePay({ member, shifts, holidayWeeks = [], adjustments = [], settings, month }) {
+  const range = monthRange(month);
+  const mine = shifts.filter((s) => s.memberId === member.id && s.date >= range.from && s.date <= range.to);
+  const inMonth = mine.filter((s) => s.date.startsWith(month));
+  const wage = (date) => wageOn(member.wages, date);
+  const weeks = groupByWeek(mine);
+
+  const base = wageLine('기본급', inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNet(s) })));
+  const chosen = new Set(holidayWeeks.filter((w) => w.memberId === member.id).map((w) => w.weekStart));
+  const holidays = listHolidayWeeks(member, weeks, chosen, month);
+  const earnings = [base, wageLine('주휴수당', holidays)];
+
+  let overtimeMin = 0, nightMin = 0;
+  const overtimeParts = [];
+  const weekLimit = member.weeklyMin > 0 ? Math.min(member.weeklyMin, FULL_WEEK) : FULL_WEEK;
+  for (const weekShifts of weeks.values())
+    for (const [date, minutes] of overtimeByDate(weekShifts, weekLimit))
+      if (date.startsWith(month)) { overtimeMin += minutes; overtimeParts.push({ wage: wage(date), minutes }); }
+  const nightParts = inMonth.map((s) => ({ wage: wage(s.date), minutes: shiftNight(s) }));
+  nightMin = nightParts.reduce((sum, p) => sum + p.minutes, 0);
+  if (settings.fiveOrMore) earnings.push(wageLine('연장 가산수당', overtimeParts, 1, 2), wageLine('야간 가산수당', nightParts, 1, 2));
+
+  const extras = adjustments.filter((a) => a.memberId === member.id && a.month === month);
+  for (const a of extras) if (a.amount > 0) earnings.push({ label: a.label, amount: a.amount, minutes: 0, how: '추가 지급' });
+
+  const shown = earnings.filter((e, i) => i === 0 || e.amount > 0);
+  const gross = shown.reduce((sum, e) => sum + e.amount, 0);
+  const deductions = deductionsFor(member.deduction, gross, month, settings.rates);
+  for (const a of extras) if (a.amount < 0) deductions.push({ label: a.label, amount: -a.amount, how: '추가 공제' });
+  const deducted = deductions.reduce((sum, d) => sum + d.amount, 0);
+
+  return {
+    month, earnings: shown, deductions, gross, deducted, net: gross - deducted,
+    workDays: new Set(inMonth.map((s) => s.date)).size,
+    workMin: base.minutes, overtimeMin, nightMin, holidays,
+    pending: inMonth.filter((s) => s.change).length,
+  };
+}
+
+// ── src/web/state.js ──
+// 화면이 함께 쓰는 상태와 자주 쓰는 계산
+
+
+const app = { send: null, session: null, saveSession: null, data: null, month: '', day: '', tab: 'calendar', welcome: 'home', invite: null, demo: false };
+
+function todayText(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const isOwner = () => app.data.me.role === 'owner';
+const memberOf = (id) => app.data.members.find((m) => m.id === id);
+const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;
+const activeWorkers = () => app.data.members.filter((m) => m.status !== 'left');
+const givenName = (name) => (/^[가-힣]{3}$/.test(name) ? name.slice(1) : name);
+
+function payOf(member) {
+  const { shifts, holidayWeeks, adjustments, settings, month } = app.data;
+  return computePay({ member, shifts, holidayWeeks, adjustments, settings, month });
+}
+// 이번 달에 보여 줄 알바생: 일하는 사람과, 그만뒀어도 받을 돈이 있는 사람
+const payRows = () => app.data.members.map((member) => ({ member, pay: payOf(member) })).filter((r) => r.member.status !== 'left' || r.pay.gross > 0);
+const lastPayslip = (memberId) => app.data.payslips.filter((p) => p.memberId === memberId).sort((a, b) => (a.sentAt < b.sentAt ? -1 : 1)).pop();
+const shiftsOn = (date) => app.data.shifts.filter((s) => s.date === date).sort((a, b) => (a.start < b.start ? -1 : 1));
+
+// ── src/config.js ──
+// 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
+const SERVER_ID = ''; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
+const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
+
+// ── src/web/links.js ──
+// 초대 링크 읽기와 어떤 폰·브라우저인지 알아내기
+const inviteCodeIn = (text) => String(text || '').match(/#c=([A-Z0-9]+)/i)?.[1] || '';
+const plainUrl = (url) => url.split('#')[0];
+
+// 아이폰은 홈 화면 앱과 사파리가 저장 공간을 따로 쓰고, 사파리 쪽 자료는 오래 안 쓰면 지워진다.
+// 카카오톡 안에서 연 화면도 따로 저장되므로 둘 다 밖으로 안내한다.
+function browserKind(nav = navigator) {
+  if (/KAKAOTALK/i.test(nav.userAgent)) return 'kakao';
+  if (/iPhone|iPad|iPod/.test(nav.userAgent) && !nav.standalone) return 'iphone-browser';
+  return 'ready';
+}
+
+function deviceLabel(ua) {
+  const android = ua.match(/Android [\d.]+; ([^;)]+)/);
+  if (android) return android[1].replace(/ Build.*/, '').trim() === 'K' ? '안드로이드 폰' : android[1].replace(/ Build.*/, '').trim();
+  return /iPhone/.test(ua) ? '아이폰' : /iPad/.test(ua) ? '아이패드' : /Macintosh/.test(ua) ? '맥' : /Windows/.test(ua) ? '윈도우 PC' : '기타 기기';
+}
+
+// ── src/core/html.js ──
+// 화면과 메일에 넣는 글자를 안전하게 바꾼다
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+// ── src/web/ui.js ──
+// 아래에서 올라오는 창, 확인 창, 안내 문구
+
+
+const $ = (selector, root = document) => root.querySelector(selector);
+
+// 창을 닫거나 다시 그려도 안내 문구가 사라지지 않게 바깥으로 옮긴다
+function keepToast() { document.body.append($('#toast')); }
+
+function openSheet(title, body) {
+  const sheet = $('#sheet');
+  keepToast();
+  sheet.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="plain" data-do="closeSheet">닫기</button></header><div class="sheet-body">${body}</div>`;
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
+
+function askConfirm(message, yes = '확인') {
+  const box = $('#confirm');
+  keepToast();
+  box.innerHTML = `<p>${message}</p><div class="row"><button type="button" value="no">취소</button><button type="button" class="primary" value="yes">${esc(yes)}</button></div>`;
+  box.showModal();
+  return new Promise((resolve) => {
+    box.onclick = (e) => { const b = e.target.closest('button'); if (b) { box.close(b.value); } };
+    box.onclose = () => { resolve(box.returnValue === 'yes'); box.returnValue = ''; };
+  });
+}
+
+let toastTimer;
+function toast(message, bad = false) {
+  const el = $('#toast');
+  // 열린 창 위에도 보이도록 맨 위 창 안으로 옮긴다
+  ($('#confirm[open]') || $('#sheet[open]') || document.body).append(el);
+  el.textContent = message;
+  el.className = bad ? 'show bad' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
+}
+
+function setBusy(on) {
+  document.body.classList.toggle('busy', on);
+}
+
+function field(id, label, attrs, hint = '') {
+  return `<label for="${id}">${label}<input id="${id}" name="${id}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
+}
+function select(id, label, options, value, hint = '') {
+  return `<label for="${id}">${label}<select id="${id}" name="${id}">${options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
+}
+const val = (v) => `value="${esc(v)}"`;
+
+// ── src/web/views/welcome.js ──
+// 아직 연결되지 않은 폰의 첫 화면: 초대 등록, 폰 변경, 사장님 설정
+
+
+
+
+
+// 등록 전에 알맞은 곳에서 열도록 안내한다
+function openGuide(code) {
+  const kind = app.demo ? 'ready' : browserKind();
+  const codeLine = code ? `<p>초대 코드 <b class="code">${esc(code)}</b></p>` : '';
+  if (kind === 'kakao') return `<section class="guide"><h2>카카오톡 밖에서 열어 주세요</h2><p>카카오톡 안에서 등록하면 다음에 다시 등록해야 할 수 있습니다.</p>${codeLine}<a class="button" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">기본 브라우저로 열기</a></section>`;
+  if (kind === 'iphone-browser') return `<section class="guide"><h2>아이폰은 홈 화면에 먼저 추가해 주세요</h2><ol><li>사파리의 공유 버튼을 누릅니다.</li><li>"홈 화면에 추가"를 누릅니다.</li><li>새로 생긴 알바노트 아이콘으로 열어 등록합니다.</li></ol>${codeLine}</section>`;
+  return '';
+}
+const back = '<button type="button" class="plain" data-do="welcome" data-to="home">처음으로</button>';
+
+const PAGES = {
+  home: () => `${openGuide('')}<p class="lead">한 번 등록한 폰은 다음부터 바로 열립니다.</p>
+    <button class="primary big" data-do="welcome" data-to="code">초대 코드로 시작하기</button>
+    <button class="big" data-do="welcome" data-to="phone">폰을 바꿨어요</button>
+    <button class="plain" data-do="welcome" data-to="signup">사장님 가입</button>`,
+  code: () => `<form data-form="findInvite">${field('code', '초대 코드', 'required maxlength="10" autocomplete="off" autocapitalize="characters"')}
+    <button class="primary big">다음</button>${back}</form>`,
+  join: () => `${openGuide(app.invite.code)}<p class="lead">${esc(app.invite.storeName)}에서 초대했습니다. 내 정보를 확인하고 이 폰을 등록하세요.</p><form data-form="join">
+    ${field('name', '이름', `required maxlength="30" ${val(app.invite.name)}`)}
+    ${field('email', '이메일', `disabled ${val(app.invite.email)}`, '급여명세서를 받을 주소입니다. 등록한 뒤 바꿀 수 있습니다.')}
+    ${field('phone', '전화번호', `type="tel" maxlength="20" ${val(app.invite.phone)}`)}
+    ${field('birth', '생년월일', `type="date" ${val(app.invite.birth)}`, '명세서에 본인 확인용으로 들어갑니다.')}
+    ${field('bank', '급여 계좌 (선택)', `maxlength="60" placeholder="은행 계좌번호" ${val(app.invite.bank)}`)}
+    <button class="primary big">이 폰 등록하기</button></form>
+    <p class="note">입력한 정보는 급여 정산과 명세서에만 씁니다. 사장님과 앱 운영자가 볼 수 있습니다.</p>`,
+  phone: () => `<p class="lead">등록된 이메일로 번호를 보내 드립니다. 알바생은 새 폰을 연결하면 이전 폰이 끊깁니다.</p><form data-form="askNumber">
+    ${field('email', '이메일', 'type="email" required autocomplete="email"')}<button class="primary big">번호 받기</button>${back}</form>`,
+  number: () => `<p class="lead">메일로 받은 6자리 번호를 10분 안에 입력하세요. 메일이 없으면 스팸함도 확인해 주세요.</p><form data-form="connect">
+    ${field('code', '번호', 'required inputmode="numeric" maxlength="6" autocomplete="one-time-code"')}<button class="primary big">이 폰 연결하기</button>
+    <button type="button" class="plain" data-do="welcome" data-to="phone">메일이 오지 않았어요</button></form>`,
+  signup: () => `<form data-form="signUp">${field('code', '가입 코드', `required maxlength="10" autocomplete="off" autocapitalize="characters" ${val(app.demo ? app.demoSignupCode : '')}`, '앱을 소개해 준 분에게 받은 코드입니다.')}
+    ${field('storeName', '매장 이름', 'required maxlength="30"')}${field('name', '사장님 이름', 'required maxlength="30"')}
+    ${field('email', '사장님 이메일', 'type="email" required autocomplete="email"', '확인 번호를 보냅니다. 급여명세서 답장도 이 주소로 옵니다.')}<button class="primary big">확인 번호 받기</button>${back}</form>
+    <p class="note">매장과 알바생 정보는 앱 운영자의 서버에 저장됩니다.</p>`,
+};
+
+function welcomeView() {
+  return `<div class="welcome"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>알바노트</h1>${PAGES[app.welcome]()}</div>`;
+}
+
+// ── src/web/views/calendar.js ──
+// 달력 화면: 한 달 근무, 승인 대기, 고른 날의 근무
+
+
+
+
+
+function chip(shift) {
+  const waiting = shift.change ? ' waiting' : '';
+  const label = isOwner() ? `<b>${esc(givenName(memberOf(shift.memberId)?.name || ''))}</b> ` : '';
+  return `<span class="chip c${memberColor(shift.memberId)}${waiting}">${label}${formatShort(shiftNet(shift))}</span>`;
+}
+
+function dayCell(date) {
+  const list = shiftsOn(date), dow = dayOfWeek(date);
+  const cls = [dow === 0 && 'sun', dow === 6 && 'sat', date === todayText() && 'today', date === app.day && 'picked'].filter(Boolean).join(' ');
+  const names = list.map((s) => `${memberOf(s.memberId)?.name || ''} ${formatMinutes(shiftNet(s))}`).join(', ');
+  return `<button class="day ${cls}" data-do="pickDay" data-day="${date}" aria-pressed="${date === app.day}" aria-label="${formatDay(date)} ${esc(names || '근무 없음')}"><span class="num">${Number(date.slice(8))}</span>${list.slice(0, list.length > 3 ? 2 : 3).map(chip).join('')}${list.length > 3 ? `<span class="more">+${list.length - 2}</span>` : ''}</button>`;
+}
+
+function timeText(s) {
+  return `${s.start}~${s.end}${s.breakMin ? `, 휴게 ${s.breakMin}분` : ''}`;
+}
+
+function requestCard(shift) {
+  const c = shift.change, byMe = c.by === app.data.me.role;
+  const who = isOwner() ? `${memberOf(shift.memberId)?.name || ''} · ` : '';
+  const moved = c.kind === 'edit' && c.date !== shift.date ? `${formatDay(c.date)} ` : '';
+  const memo = c.kind === 'edit' && c.memo !== shift.memo ? `<small>메모: ${esc(c.memo || '지움')}</small>` : '';
+  return `<li class="request"><div><strong>${esc(who)}${formatDay(shift.date)}</strong>
+    <span><s>${timeText(shift)}</s></span><span>${c.kind === 'delete' ? '삭제 요청' : `${moved}${timeText(c)}`}</span>${memo}</div>
+    <div class="row">${byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
+      : `<button data-do="answer" data-id="${shift.id}">거절</button><button class="primary" data-do="answer" data-id="${shift.id}" data-accept="1">승인</button>`}</div></li>`;
+}
+
+function requestsBlock() {
+  const list = [...app.data.requests].sort((a, b) => (a.change.by === app.data.me.role) - (b.change.by === app.data.me.role));
+  if (!list.length) return '';
+  const mine = list.filter((s) => s.change.by !== app.data.me.role).length;
+  return `<section class="requests"><h2>${mine ? `승인할 수정 ${mine}건` : `승인 대기 ${list.length}건`}</h2><ul>${list.map(requestCard).join('')}</ul></section>`;
+}
+
+function dayPanel() {
+  const list = shiftsOn(app.day);
+  const rows = list.map((s) => `<li><button class="shift" data-do="editShift" data-id="${s.id}"><i class="dot c${memberColor(s.memberId)}"></i>
+    <span><strong>${isOwner() ? esc(memberOf(s.memberId)?.name) : timeText(s)}</strong><small>${isOwner() ? timeText(s) : ''}${s.memo ? ` ${esc(s.memo)}` : ''}${s.change ? '<br>수정 승인 대기' : ''}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`).join('');
+  return `<section class="panel"><h2>${formatDay(app.day)}</h2><ul>${rows || '<li class="empty">기록된 근무가 없습니다.</li>'}</ul>
+    <button class="primary big" data-do="newShift">근무 입력</button></section>`;
+}
+
+function calendarView() {
+  const dates = monthDates(app.month), rows = payRows();
+  const minutes = rows.reduce((t, r) => t + r.pay.workMin, 0), net = rows.reduce((t, r) => t + r.pay.net, 0);
+  return `<div class="summary"><div><small>총 근무</small><strong>${formatMinutes(minutes)}</strong></div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small><strong>${formatWon(net)}</strong></div></div>
+    <div class="cols"><div>${requestsBlock()}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${dayPanel()}</div>`;
+}
+
+// ── src/core/payslip.js ──
+// 급여명세서 만들기: 법정 기재사항을 담은 자료와 메일용 HTML
+
+
+
+function buildPayslip(member, pay, settings) {
+  return {
+    storeName: settings.storeName, month: pay.month, payday: paydayOf(pay.month, settings.payday),
+    name: member.name, birth: member.birth, workDays: pay.workDays, workMin: pay.workMin,
+    overtimeMin: pay.overtimeMin, nightMin: pay.nightMin,
+    earnings: pay.earnings, deductions: pay.deductions, gross: pay.gross, deducted: pay.deducted, net: pay.net,
+  };
+}
+
+// 메일 앱은 <style>을 지우는 일이 많아 모양을 태그마다 직접 적는다
+function payslipHtml(slip) {
+  const cell = 'padding:10px 0;border-bottom:1px solid #dfe5f0;vertical-align:top;';
+  const row = (label, value, how) =>
+    `<tr><td style="${cell}text-align:left">${esc(label)}${how ? `<div style="font-size:12px;color:#5c6780">${esc(how)}</div>` : ''}</td>` +
+    `<td style="${cell}text-align:right;white-space:nowrap">${esc(value)}</td></tr>`;
+  const table = (title, rows) =>
+    `<h3 style="margin:24px 0 4px;font-size:15px;color:#24407a">${title}</h3>` +
+    `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:15px;color:#141b2b">${rows}</table>`;
+  const money = (list) => list.map((l) => row(l.label, formatWon(l.amount), l.how)).join('');
+
+  return `<div style="max-width:520px;margin:0 auto;background:#fff;color:#141b2b;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;line-height:1.5">
+<div style="background:#24407a;color:#fff;padding:24px">
+<div style="font-size:14px">${esc(slip.storeName)}</div>
+<div style="font-size:20px;font-weight:700">${formatMonth(slip.month)} 급여명세서</div>
+<div style="font-size:30px;font-weight:700;margin-top:12px">${formatWon(slip.net)}</div>
+<div style="font-size:14px">${esc(slip.name)} 님 실수령액</div></div>
+<div style="padding:8px 24px 24px">
+${table('근무 정보', row('성명', slip.name) + (slip.birth ? row('생년월일', slip.birth) : '') + row('임금 지급일', slip.payday) +
+    row('근무일수', `${slip.workDays}일`) + row('총 근로시간', formatMinutes(slip.workMin)) +
+    row('연장근로 / 야간근로', `${formatMinutes(slip.overtimeMin)} / ${formatMinutes(slip.nightMin)}`))}
+${table('지급 내역', money(slip.earnings) + row('지급 합계', formatWon(slip.gross)))}
+${table('공제 내역', (money(slip.deductions) || row('공제 없음', '0원')) + row('공제 합계', formatWon(slip.deducted)))}
+</div></div>`;
+}
+
+// ── src/web/views/settlement.js ──
+// 정산 화면(사장)과 급여 화면(알바생), 명세서 상세
+
+
+
+
+
+
+
+
+function sentLabel(memberId, pay) {
+  const slip = lastPayslip(memberId);
+  if (!slip) return pay.gross > 0 ? '<em>미발송</em>' : '<em>근무 없음</em>';
+  return slip.net === pay.net ? '<em class="ok">발송함</em>' : '<em class="warn">발송 뒤 금액 바뀜</em>';
+}
+const lowWage = (m) => wageOn(m.wages, `${app.month}-28`) < ratesFor(app.month.slice(0, 4), app.data.settings.rates).minWage;
+
+function settlementView() {
+  const rows = payRows(), total = rows.reduce((t, r) => t + r.pay.net, 0);
+  const payable = rows.filter((r) => r.pay.gross > 0);
+  return `<div class="summary one"><div><small>${formatMonth(app.month)} 지급할 알바비</small><strong>${formatWon(total)}</strong></div></div>
+    <section class="page"><ul class="list">${rows.map(({ member, pay }) => `<li><button class="shift" data-do="openPay" data-id="${member.id}"><i class="dot c${memberColor(member.id)}"></i>
+      <span><strong>${esc(member.name)}</strong><small>${pay.workDays}일, ${formatMinutes(pay.workMin)}${lowWage(member) ? ' · 시급이 최저임금보다 낮음' : ''}</small></span><span class="end"><b>${formatWon(pay.net)}</b>${sentLabel(member.id, pay)}</span></button></li>`).join('') || '<li class="empty">알바생을 초대하면 여기에서 정산합니다.</li>'}</ul>
+    ${payable.length ? `<button class="primary big" data-do="sendAll">명세서 전체 발송 (${payable.length}명)</button>` : ''}</section>`;
+}
+
+function weeksBlock(member, pay) {
+  const weeks = pay.holidays.filter((w) => w.eligible);
+  if (!weeks.length) return '';
+  return `<h3>주휴수당</h3><p class="note">자동으로 넣지 않습니다. 지급할 주만 골라 주세요.</p><ul class="weeks">${weeks.map((w) => `<li><span>${formatDay(w.start)}부터 한 주<small>근무 ${formatMinutes(w.worked)}</small></span>
+    <label class="check"><input type="checkbox" id="week-${w.start}" data-do-change="week" data-id="${member.id}" data-week="${w.start}" ${w.paid ? 'checked' : ''}>지급</label></li>`).join('')}</ul>`;
+}
+
+function adjustmentsBlock(member) {
+  const list = app.data.adjustments.filter((a) => a.memberId === member.id);
+  return `<h3>추가 지급·공제</h3><ul class="weeks">${list.map((a) => `<li><span>${esc(a.label)}</span><b>${a.amount < 0 ? '-' : '+'}${formatWon(Math.abs(a.amount))}</b><button data-do="removeAdjustment" data-id="${a.id}" data-member="${member.id}">삭제</button></li>`).join('')}</ul>
+    <form data-form="adjustment" data-id="${member.id}">${field('label', '항목', 'required maxlength="20" placeholder="식대, 가불 등"')}${field('amount', '금액 (원)', 'type="number" inputmode="numeric" min="1" required')}
+    <div class="row"><button name="minus" value="1">공제로 추가</button><button name="minus" value="">지급으로 추가</button></div></form>`;
+}
+
+function openPayDetail(memberId) {
+  const member = memberOf(memberId), pay = payOf(member);
+  openSheet(`${member.name} ${formatMonth(app.month)}`, `${pay.pending ? `<p class="note warn">승인을 기다리는 수정 ${pay.pending}건은 원래 시간으로 계산했습니다.</p>` : ''}
+    <div class="slip">${payslipHtml(buildPayslip(member, pay, app.data.settings))}</div>
+    ${pay.gross > 0 ? `<button class="primary big" data-do="sendOne" data-id="${member.id}">${esc(member.email)}로 보내기</button>` : ''}
+    ${weeksBlock(member, pay)}${adjustmentsBlock(member)}`);
+}
+
+function myPayView() {
+  const pay = payOf(app.data.members[0]), slip = lastPayslip(app.data.me.id);
+  return `<section class="page"><p class="lead">${slip ? `${todayText(new Date(slip.sentAt))}에 받은 명세서입니다.` : '지금까지 입력한 근무로 계산한 예상 금액입니다.'}</p>
+    <div class="slip">${payslipHtml(slip ? slip.slip : buildPayslip(app.data.me, pay, app.data.settings))}</div></section>`;
+}
+
+// ── src/web/views/people.js ──
+// 알바생 목록, 초대, 정보 수정, 내 정보
+
+
+
+
+
+
+
+
+
+function peopleView() {
+  return `<section class="page"><h2>알바생</h2><ul class="list">${activeWorkers().map((m) => `<li><button class="shift" data-do="openMember" data-id="${m.id}"><i class="dot c${memberColor(m.id)}"></i>
+    <span><strong>${esc(m.name)}</strong><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wageOn(m.wages, todayText()))}</b><em>${m.status === 'invited' ? '초대 보냄' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`).join('') || '<li class="empty">아직 초대한 알바생이 없습니다.</li>'}</ul>
+    <button class="primary big" data-do="openInvite">알바생 초대</button></section>`;
+}
+
+function termsFields(m) {
+  const now = m && wageOn(m.wages, todayText());
+  const from = m ? [...m.wages].sort((a, b) => (a.from < b.from ? -1 : 1)).filter((w) => w.from <= todayText()).pop()?.from || m.wages[0].from : `${todayText().slice(0, 7)}-01`;
+  const min = ratesFor(todayText().slice(0, 4), app.data.settings.rates).minWage;
+  const history = m && m.wages.length > 1 ? ` 이력: ${m.wages.map((w) => `${w.from} ${formatWon(w.wage)}`).join(', ')}` : '';
+  return `<div class="pair">${field('wage', '시급 (원)', `type="number" inputmode="numeric" min="1" required ${val(now || min)}`)}${field('wageFrom', '적용 시작일', `type="date" required ${val(from)}`)}</div>
+    <p class="note">시급을 올릴 때는 적용 시작일도 바꾸세요. 그 전 근무는 이전 시급으로 계산합니다.${history}</p>
+    ${field('weeklyHours', '계약한 주 근무시간 (선택)', `type="number" inputmode="decimal" min="0" max="52" step="0.5" ${val(m?.weeklyMin ? m.weeklyMin / 60 : '')}`, '주휴수당을 줄 때 계산 기준이 됩니다. 비워 두면 실제 근무시간으로 계산합니다.')}
+    ${select('deduction', '공제', Object.entries(DEDUCTION_TYPES), m?.deduction || 'none')}`;
+}
+const personFields = (m) => `${field('name', '이름', `required maxlength="30" ${val(m.name)}`)}${field('email', '이메일', `type="email" required ${val(m.email)}`)}
+  ${field('phone', '전화번호', `type="tel" maxlength="20" ${val(m.phone)}`)}${field('birth', '생년월일', `type="date" ${val(m.birth)}`)}${field('bank', '급여 계좌', `maxlength="60" ${val(m.bank)}`)}`;
+
+function openInviteForm() {
+  openSheet('알바생 초대', `<form data-form="invite">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일', 'type="email" required', '초대 링크와 급여명세서를 받을 주소입니다. 전화번호, 생년월일, 계좌는 알바생이 직접 적습니다.')}
+    ${termsFields(null)}<button class="primary big">초대 보내기</button></form>`);
+}
+function openInviteResult(invite) {
+  openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다.' : '메일을 보내지 못했습니다. 아래 링크를 직접 전해 주세요.'}</p>
+    ${field('invite-link', '초대 링크', `readonly ${val(invite.link)}`)}<p>초대 코드 <b class="code">${esc(invite.code)}</b></p><button class="primary big" data-do="copy" data-text="${esc(invite.link)}">링크 복사</button>`);
+}
+function openMemberForm(id) {
+  const m = memberOf(id), device = app.data.devices.find((d) => d.memberId === id);
+  openSheet(m.name, `<form data-form="member" data-id="${id}">${personFields(m)}${termsFields(m)}<button class="primary big">저장</button></form>
+    <h3>연결된 폰</h3><p>${device ? `${esc(device.label || '이름 없는 폰')}, ${device.createdAt.slice(0, 10)} 등록` : '아직 연결된 폰이 없습니다.'}</p>
+    <button class="big" data-do="reinvite" data-id="${id}">${device ? '새 폰 연결 링크 보내기' : '초대 다시 보내기'}</button>
+    <button class="plain danger" data-do="leave" data-id="${id}">그만둠 처리</button>`);
+}
+
+function myInfoView() {
+  return `<section class="page"><h2>내 정보</h2><form data-form="profile">${personFields(app.data.me)}<button class="primary big">저장</button></form>
+    <p class="note">폰을 바꾸면 새 폰에서 앱을 열고 "폰을 바꿨어요"를 누르세요. 위 이메일로 번호가 갑니다.</p>
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button></section>`;
+}
+
+// ── src/web/views/settings.js ──
+// 매장 설정, 요율, 연결된 기기
+
+
+
+
+
+function settingsView() {
+  const { settings, me, devices } = app.data, year = app.month.slice(0, 4), r = ratesFor(year, settings.rates);
+  const num = (id, label, step) => field(id, label, `type="number" inputmode="decimal" min="0" step="${step}" required ${val(r[id])}`);
+  return `<section class="page"><h2>매장 설정</h2><form data-form="settings" data-year="${year}">
+    ${field('storeName', '매장 이름', `required maxlength="30" ${val(settings.storeName)}`)}
+    ${select('payday', '급여일 (일한 달의 다음 달)', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? '말일' : `${i + 1}일`]), settings.payday)}
+    <label class="check"><input type="checkbox" id="fiveOrMore" name="fiveOrMore" ${settings.fiveOrMore ? 'checked' : ''}>상시 근무자 5인 이상 (연장·야간 가산수당 계산)</label>
+    <h3>${year}년 최저임금과 공제 요율</h3>
+    <div class="pair">${num('minWage', '최저임금 (원)', 1)}${num('pension', '국민연금 (%)', 0.001)}</div><div class="pair">${num('health', '건강보험 (%)', 0.001)}${num('care', '장기요양 (건보료의 %)', 0.001)}</div>${num('employment', '고용보험 (%)', 0.001)}
+    <p class="note">달력에서 고른 연도의 근로자 부담 요율입니다.</p><button class="primary big">저장</button></form>
+    <h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
+    <h2>내 기기</h2><ul class="weeks">${devices.filter((d) => d.memberId === me.id).map((d) => `<li><span>${esc(d.label || '기기')}<small>${d.createdAt.slice(0, 10)} 등록</small></span>${d.id === me.deviceId ? '<em>지금 이 기기</em>' : `<button data-do="disconnect" data-id="${d.id}">연결 끊기</button>`}</li>`).join('')}</ul>
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button></section>`;
+}
+
+// ── src/web/render.js ──
+// 상태에 맞는 화면을 그린다
+
+
+
+
+
+
+
+
+
+
+const OWNER_TABS = { calendar: ['달력', calendarView], settlement: ['정산', settlementView], people: ['알바생', peopleView], settings: ['설정', settingsView] };
+const WORKER_TABS = { calendar: ['달력', calendarView], pay: ['급여', myPayView], info: ['내 정보', myInfoView] };
+
+function render() {
+  const root = $('#app');
+  if (!app.session?.token) { root.innerHTML = welcomeView(); return; }
+  if (!app.data) { root.innerHTML = '<div class="welcome"><h1>알바노트</h1><p class="lead">불러오는 중입니다.</p><button class="big" data-do="reload">다시 불러오기</button></div>'; return; }
+  const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
+  if (!tabs[app.tab]) app.tab = 'calendar';
+  root.innerHTML = `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
+    <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
+    <main>${tabs[app.tab][1]()}</main>
+    <nav>${Object.entries(tabs).map(([key, [label]]) => `<button data-do="tab" data-to="${key}" ${key === app.tab ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav>`;
+}
+
+// ── src/web/client.js ──
+// 서버 호출과 화면 새로 고침
+
+
+
+
+async function call(action, payload) {
+  setBusy(true);
+  try {
+    const reply = await app.send({ action, payload, token: app.session?.token });
+    if (reply.signedOut) { app.saveSession({ token: '' }); app.data = null; app.welcome = 'home'; render(); }
+    if (!reply.ok) throw new Error(reply.error);
+    return reply.data;
+  } finally { setBusy(false); }
+}
+
+async function refresh() {
+  const month = app.month;
+  const data = await call('loadMonth', { month });
+  if (month !== app.month) return; // 그 사이 다른 달로 넘어갔으면 버린다
+  app.data = data;
+  render();
+}
+
+// 저장 → 새로 고침 → 안내. 오류는 화면 아래에 보여 준다.
+async function run(work, done) {
+  try {
+    const result = await work();
+    if (app.session?.token) await refresh();
+    if (done) toast(done);
+    return result ?? true;
+  } catch (error) {
+    toast(error.message || '연결을 확인해 주세요.', true);
+    return false;
+  }
+}
+
+// ── src/web/views/shift-form.js ──
+// 근무 입력·수정 창
+
+
+
+
+
+
+// 이 알바생이 최근 쓴 시간대 3개
+function recentTimes(memberId) {
+  const seen = new Map();
+  for (const s of app.data.shifts.filter((x) => x.memberId === memberId).sort((a, b) => (a.date > b.date ? -1 : 1))) if (!seen.has(timeText(s))) seen.set(timeText(s), s);
+  return [...seen.values()].slice(0, 3).map((s) => `<button type="button" data-do="useTime" data-start="${s.start}" data-end="${s.end}" data-break="${s.breakMin}">${timeText(s)}</button>`).join('');
+}
+
+function updateShiftHint() {
+  const s = { start: $('#start').value, end: $('#end').value, breakMin: Number($('#breakMin').value) || 0 };
+  const out = $('#shift-sum');
+  if (!isTime(s.start) || !isTime(s.end) || s.start === s.end) { out.textContent = '시작과 끝 시각을 넣으면 근무시간을 계산합니다.'; return; }
+  const net = shiftNet(s), need = legalBreak(net);
+  out.textContent = `근무 ${formatMinutes(net)}${s.end < s.start ? ' (다음 날 끝남)' : ''}${s.breakMin < need ? `. 이만큼 일하면 휴게 ${need}분이 필요합니다.` : ''}`;
+}
+function updateRecentTimes() {
+  if ($('#memberId') && $('#recent')) $('#recent').innerHTML = recentTimes($('#memberId').value);
+}
+
+function openShiftForm(shift) {
+  const workers = activeWorkers();
+  if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>먼저 알바생을 초대해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  const memberId = shift?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
+  const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
+  const s = shift || { date: app.day, start: '', end: '', breakMin: 0, memo: '' };
+  const locked = shift?.change && shift.change.by !== app.data.me.role;
+  openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
+    ${field('date', '날짜', `type="date" required ${val(s.date)}`)}
+    <div class="pair">${field('start', '시작', `type="time" step="60" required ${val(s.start)}`)}${field('end', '끝', `type="time" step="60" required ${val(s.end)}`)}</div>
+    ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
+    ${field('breakMin', '휴게시간 (분)', `type="number" inputmode="numeric" min="0" max="600" ${val(s.breakMin)}`)}
+    ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
+    <p id="shift-sum" class="sum" aria-live="polite"></p>
+    ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? '수정 승인 요청' : '저장'}</button>
+    ${shift ? `<p class="note">${isOwner() ? '알바생' : '사장님'}이 승인하면 바뀝니다.</p><button type="button" class="plain danger" data-do="deleteShift" data-id="${shift.id}">삭제 요청</button>` : ''}`}</form>`);
+  updateShiftHint();
+}
+
+// ── src/web/actions.js ──
+// 버튼을 눌렀을 때 하는 일
+
+
+
+
+
+
+
+
+
+
+
+const findShiftById = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('복사했습니다.'); }
+  catch { toast('복사하지 못했습니다. 길게 눌러 복사해 주세요.', true); }
+}
+
+async function sendTo(ids, message) {
+  if (!(await askConfirm(message, '보내기'))) return;
+  const reply = await run(() => call('sendPayslips', { month: app.month, memberIds: ids }));
+  if (!reply) return;
+  const failed = reply.results.filter((r) => !r.ok), sent = reply.results.length - failed.length;
+  if (!failed.length) { closeSheet(); return toast(`${sent}명에게 명세서를 보냈습니다.`); }
+  openSheet('발송 결과', `<p class="lead">${sent}명에게 보냈고 ${failed.length}명은 보내지 못했습니다.</p><ul class="weeks">${failed.map((r) => `<li><span>${esc(r.name)}</span><em class="warn">${esc(r.reason)}</em></li>`).join('')}</ul>`);
+}
+
+const ACTIONS = {
+  closeSheet,
+  reload: () => run(async () => {}),
+  welcome: (d) => { app.welcome = d.to; render(); },
+  tab: (d) => { app.tab = d.to; render(); scrollTo(0, 0); },
+  pickDay: (d) => { app.day = d.day; render(); $(`[data-day="${d.day}"]`)?.focus({ preventScroll: true }); },
+  moveMonth: (d) => {
+    app.month = addMonths(app.month, Number(d.by));
+    app.day = todayText().startsWith(app.month) ? todayText() : `${app.month}-01`;
+    return run(async () => {});
+  },
+  newShift: () => openShiftForm(null),
+  editShift: (d) => openShiftForm(findShiftById(d.id)),
+  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#breakMin').value = d.break; updateShiftHint(); },
+  deleteShift: async (d) => {
+    if (await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기') && await run(() => call('requestDelete', { id: d.id }), '삭제를 요청했습니다.')) closeSheet();
+  },
+  answer: (d) => run(() => call('answerChange', { id: d.id, accept: Boolean(d.accept), seen: JSON.stringify(findShiftById(d.id).change) }), d.accept ? '승인했습니다.' : '거절했습니다.'),
+  cancelChange: (d) => run(() => call('cancelChange', { id: d.id }), '요청을 취소했습니다.'),
+  openPay: (d) => openPayDetail(d.id),
+  sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
+  sendAll: () => {
+    const rows = payRows().filter((r) => r.pay.gross > 0), pending = rows.reduce((t, r) => t + r.pay.pending, 0);
+    return sendTo(rows.map((r) => r.member.id), `${rows.map((r) => esc(r.member.name)).join(', ')} 님에게 급여명세서를 보낼까요?${pending ? `<br>승인을 기다리는 수정 ${pending}건은 원래 시간으로 계산됩니다.` : ''}`);
+  },
+  removeAdjustment: async (d) => { if (await run(() => call('removeAdjustment', { id: d.id }), '삭제했습니다.')) openPayDetail(d.member); },
+  openInvite: openInviteForm,
+  openMember: (d) => openMemberForm(d.id),
+  reinvite: async (d) => {
+    const invite = await run(() => call('reinviteMember', { id: d.id }));
+    if (invite) openInviteResult(invite);
+  },
+  leave: async (d) => {
+    if (await askConfirm(`${esc(memberOf(d.id).name)} 님을 그만둠으로 처리할까요? 근무 기록은 남고 앱 접속은 끊깁니다.`, '처리하기') && await run(() => call('leaveMember', { id: d.id }), '처리했습니다.')) closeSheet();
+  },
+  disconnect: (d) => run(() => call('disconnectDevice', { id: d.id }), '연결을 끊었습니다.'),
+  copy: (d) => copyText(d.text),
+  copyAppLink: () => copyText(plainUrl(location.href)),
+};
+
+const CHANGES = {
+  week: async (d, input) => {
+    await run(() => call('setHolidayWeek', { memberId: d.id, weekStart: d.week, paid: input.checked }));
+    openPayDetail(d.id);
+  },
+};
+
+// ── src/web/forms.js ──
+// 입력 창을 보냈을 때 하는 일
+
+
+
+
+
+
+
+
+const signIn = ({ token }) => { app.saveSession({ token }); app.tab = 'calendar'; };
+const label = () => deviceLabel(navigator.userAgent);
+const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin: Math.round(Number(v.weeklyHours || 0) * 60), deduction: v.deduction });
+
+const FORMS = {
+  findInvite: (v) => run(async () => {
+    app.invite = { ...(await call('inviteInfo', { code: v.code })), code: v.code };
+    app.welcome = 'join'; render();
+  }),
+  join: (v) => run(async () => signIn(await call('joinWithInvite', { ...v, code: app.invite.code, label: label() })), '등록했습니다. 다음부터 바로 열립니다.'),
+  askNumber: (v) => run(async () => {
+    await call('requestDeviceCode', { email: v.email });
+    app.connectEmail = v.email; app.welcome = 'number'; render();
+  }, '등록된 이메일이면 번호가 갑니다.'),
+  connect: (v) => run(async () => {
+    const reply = await call('connectDevice', { email: app.connectEmail, code: v.code, label: label() });
+    if (reply.failed) throw new Error(reply.failed);
+    signIn(reply);
+  }, '이 폰을 연결했습니다.'),
+  signUp: (v) => run(async () => {
+    await call('signUpStore', v);
+    app.connectEmail = v.email; app.welcome = 'number'; render();
+  }, '메일로 확인 번호를 보냈습니다.'),
+  shift: async (v, form) => {
+    const id = form.dataset.id, payload = { ...v, breakMin: Number(v.breakMin || 0), id };
+    const done = await run(async () => {
+      await call(id ? 'requestEdit' : 'addShift', payload);
+      if (!id && v.date.startsWith(app.month)) app.day = v.date;
+    }, id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.');
+    if (done) closeSheet();
+  },
+  adjustment: async (v, form) => {
+    if (await run(() => call('addAdjustment', { label: v.label, amount: Number(v.amount), minus: Boolean(v.minus), month: app.month, memberId: form.dataset.id }))) openPayDetail(form.dataset.id);
+  },
+  invite: async (v) => {
+    const invite = await run(() => call('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
+    if (invite) openInviteResult(invite);
+  },
+  member: async (v, form) => { if (await run(() => call('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
+  profile: (v) => run(() => call('saveProfile', v), '저장했습니다.'),
+  ownerProfile: (v) => run(() => call('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
+  settings: (v, form) => run(() => call('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on',
+    rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
+};
+
+// ── src/web/events.js ──
+// 누르기·입력·보내기를 한곳에서 받아 알맞은 기능으로 넘긴다
+
+
+
+
+let working = false; // 저장 중 두 번 눌러도 한 번만 처리
+async function once(work) {
+  if (working) return;
+  working = true;
+  try { await work(); } finally { working = false; }
+}
+
+function listen() {
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-do]');
+    if (el) once(() => ACTIONS[el.dataset.do]({ ...el.dataset }, el));
+  });
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-form]');
+    if (!form) return;
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(form, e.submitter?.name ? e.submitter : undefined));
+    once(() => FORMS[form.dataset.form](values, form));
+  });
+  document.addEventListener('change', (e) => {
+    const name = e.target.dataset.doChange;
+    if (name) once(() => CHANGES[name]({ ...e.target.dataset }, e.target));
+    if (e.target.id === 'memberId') updateRecentTimes();
+  });
+  document.addEventListener('input', (e) => { if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
+}
+
+// ── src/web/start-live.js ──
+// 실제 앱 시작: 구글 서버에 연결하고 이 폰의 열쇠를 기억한다
+
+
+
+
+
+
+
+
+const SAVED = 'alba-note';
+
+async function sendToServer(request) {
+  if (!SERVER_ID) throw new Error('아직 서버가 연결되지 않은 앱입니다.');
+  let text;
+  try {
+    text = await (await fetch(`https://script.google.com/macros/s/${SERVER_ID}/exec`, { method: 'POST', body: JSON.stringify(request) })).text();
+  } catch { throw new Error('인터넷 연결을 확인해 주세요.'); }
+  try { return JSON.parse(text); } catch { throw new Error('서버가 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요.'); }
+}
+
+function startLive() {
+  const code = inviteCodeIn(location.hash);
+  const saved = JSON.parse(localStorage.getItem(SAVED) || '{}');
+  app.saveSession = (session) => { app.session = session; localStorage.setItem(SAVED, JSON.stringify(session)); };
+  app.session = { token: saved.token || '' };
+  app.send = sendToServer;
+  app.day = todayText();
+  app.month = app.day.slice(0, 7);
+  listen();
+  render();
+  if (app.session.token) run(async () => {});
+  else if (code) FORMS.findInvite({ code });
+  // 다시 앱으로 돌아오면 상대가 바꾼 내용을 받아 온다
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && app.session.token && !document.querySelector('dialog[open]') && app.tab === 'calendar') run(async () => {}); });
+}
+startLive();
+
+}
+</script>
+</body>
+</html>

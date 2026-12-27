@@ -10,6 +10,10 @@ export const TABLES = {
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
 };
 
+// 표 이름으로 칸을 찾는다. shifts_2026 같은 연도별 표는 shifts와 칸이 같다.
+export const isArchive = (table) => /_\d{4}$/.test(table);
+export const columnsOf = (table) => TABLES[table.replace(/_\d{4}$/, '')];
+
 export function encodeCell(type, value) {
   if (value === undefined || value === null) return '';
   return type === 'json' ? JSON.stringify(value) : String(value);

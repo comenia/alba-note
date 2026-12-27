@@ -11,6 +11,10 @@ const TABLES = {
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
 };
 
+// 표 이름으로 칸을 찾는다. shifts_2026 같은 연도별 표는 shifts와 칸이 같다.
+const isArchive = (table) => /_\d{4}$/.test(table);
+const columnsOf = (table) => TABLES[table.replace(/_\d{4}$/, '')];
+
 function encodeCell(type, value) {
   if (value === undefined || value === null) return '';
   return type === 'json' ? JSON.stringify(value) : String(value);
@@ -495,6 +499,69 @@ function saveProfile(ctx, me, p) {
   ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
 }
 
+// ── src/server/archive.js ──
+// 지난 기록 나눠 보관: 최근 3개월은 원래 표에, 그 전 기록은 shifts_2026 같은 연도별 표에 둔다.
+// 옮길 때는 연도별 표에 먼저 적고, 다시 읽어 확인한 뒤에만 원래 표에서 지운다.
+
+
+const DATE_OF = { shifts: (r) => r.date, payslips: (r) => `${r.month}-01` };
+const KOREA = 9 * 3600000;
+
+const thisMonth = (ctx) => new Date(ctx.now() + KOREA).toISOString().slice(0, 7);
+// 이 날짜부터가 최근 기록이다. 지지난달 첫 주를 온전히 계산하도록 한 주 더 앞에서 자른다.
+const recentFrom = (ctx) => monthRange(addMonths(thisMonth(ctx), -2)).from;
+
+// from~to 기록이 들어 있는 표만 읽는다. 옮기는 도중이라 양쪽에 있으면 원래 표의 것을 쓴다.
+function rowsBetween(ctx, table, from, to) {
+  const rows = ctx.store.all(table), limit = recentFrom(ctx);
+  if (from >= limit) return rows;
+  const seen = new Set(rows.map((r) => r.id)), lastYear = Number((to < limit ? to : limit).slice(0, 4));
+  for (let year = Number(from.slice(0, 4)); year <= lastYear; year++) {
+    rows.push(...ctx.store.all(`${table}_${year}`).filter((r) => !seen.has(r.id)));
+  }
+  return rows;
+}
+
+// 번호로 찾기: 최근 기록에 없으면 연도별 표를 새것부터 찾는다
+function findAnywhere(ctx, table, id) {
+  for (const place of [table, ...ctx.store.archives(table).sort().reverse()]) {
+    const row = ctx.store.all(place).find((r) => r.id === id);
+    if (row) return { row, place };
+  }
+  return { row: null, place: '' };
+}
+
+// 지난 기록을 고치려면 승인이 끝날 때까지 원래 표로 되돌려 둔다
+function bringBack(ctx, table, id) {
+  const { row, place } = findAnywhere(ctx, table, id);
+  if (place === table) return;
+  ctx.store.insert(table, row);
+  ctx.store.remove(place, id);
+}
+
+// 승인을 기다리는 근무는 옮기지 않는다
+function archiveOldRows(ctx) {
+  const limit = recentFrom(ctx), moved = {};
+  for (const [table, dateOf] of Object.entries(DATE_OF)) {
+    const old = ctx.store.all(table).filter((r) => dateOf(r) < limit && !r.change);
+    for (const year of new Set(old.map((r) => dateOf(r).slice(0, 4)))) {
+      moveRows(ctx.store, table, `${table}_${year}`, old.filter((r) => dateOf(r).startsWith(year)));
+    }
+    moved[table] = old.length;
+  }
+  return moved;
+}
+
+function moveRows(store, from, to, rows) {
+  const there = new Set(store.all(to).map((r) => r.id));
+  for (const r of rows) if (there.has(r.id)) store.update(to, r.id, r);
+  store.insertMany(to, rows.filter((r) => !there.has(r.id)));
+  store.sync();
+  const written = new Map(store.all(to).map((r) => [r.id, JSON.stringify(r)]));
+  if (rows.some((r) => written.get(r.id) !== JSON.stringify(r))) throw new Error(`${to}에 옮긴 기록이 원본과 달라 멈췄습니다. 원본은 그대로 있습니다.`);
+  store.removeMany(from, rows.map((r) => r.id));
+}
+
 // ── src/server/shifts.js ──
 // 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
 
@@ -503,15 +570,16 @@ function saveProfile(ctx, me, p) {
 
 
 
+
 function findShift(ctx, me, id) {
-  const shift = ctx.store.all('shifts').find((s) => s.id === id && (me.role === 'owner' || s.memberId === me.id));
-  need(shift, '근무 기록을 찾을 수 없습니다.');
+  const shift = findAnywhere(ctx, 'shifts', id).row;
+  need(shift && (me.role === 'owner' || shift.memberId === me.id), '근무 기록을 찾을 수 없습니다.');
   return shift;
 }
 
 function needNoOverlap(ctx, memberId, next, exceptId) {
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-  const clash = ctx.store.all('shifts').some((s) => {
+  const clash = rowsBetween(ctx, 'shifts', addDays(next.date, -1), addDays(next.date, 1)).some((s) => {
     if (s.memberId !== memberId || s.id === exceptId) return false;
     const gap = dayGap(next.date, s.date);
     return Math.abs(gap) <= 1 && shiftsOverlap(next, s, gap);
@@ -539,6 +607,7 @@ function notifyOther(ctx, me, shift) {
 
 function requestChange(ctx, me, shift, change) {
   need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
+  bringBack(ctx, 'shifts', shift.id);
   ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
   if (!shift.change) notifyOther(ctx, me, shift);
 }
@@ -735,6 +804,7 @@ ${table('공제 내역', (money(slip.deductions) || row('공제 없음', '0원')
 
 
 
+
 function setHolidayWeek(ctx, me, p) {
   const worker = findWorker(ctx, p.memberId);
   const weekStart = weekStartOf(cleanDate(p.weekStart));
@@ -759,7 +829,8 @@ function removeAdjustment(ctx, me, p) {
 function sendPayslips(ctx, me, p) {
   const month = cleanMonth(p.month);
   const settings = readSettings(ctx);
-  const [shifts, holidayWeeks, adjustments] = ['shifts', 'weeks', 'adjustments'].map((t) => ctx.store.all(t));
+  const { from, to } = monthRange(month), shifts = rowsBetween(ctx, 'shifts', from, to);
+  const [holidayWeeks, adjustments] = ['weeks', 'adjustments'].map((t) => ctx.store.all(t));
   need(Array.isArray(p.memberIds) && p.memberIds.length, '보낼 사람을 골라 주세요.');
   const results = [...new Set(p.memberIds)].map((id) => {
     const member = findWorker(ctx, id);
@@ -809,6 +880,7 @@ function scopeStore(store, storeId) {
   };
   return {
     all: (table) => store.all(table).filter((r) => belongs(table, r)),
+    archives: (table) => store.archives(table),
     insert: (table, row) => store.insert(table, { ...row, storeId }),
     update(table, id, patch) { check(table, id); store.update(table, id, patch); },
     remove(table, id) { check(table, id); store.remove(table, id); },
@@ -821,13 +893,14 @@ function scopeStore(store, storeId) {
 
 
 
+
 function loadMonth(ctx, me, p) {
   const month = cleanMonth(p.month);
   const months = [-2, -1, 0, 1].map((n) => addMonths(month, n));
   const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
-  const shifts = ctx.store.all('shifts').filter(mine);
+  const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
     me, month, months, settings: readSettings(ctx),
     members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
@@ -836,7 +909,7 @@ function loadMonth(ctx, me, p) {
     requests: shifts.filter((s) => s.change),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
     adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
-    payslips: ctx.store.all('payslips').filter((s) => mine(s) && months.includes(s.month)),
+    payslips: rowsBetween(ctx, 'payslips', from, to).filter((s) => mine(s) && months.includes(s.month)),
   };
 }
 
@@ -887,6 +960,7 @@ function handleRequest(ctx, request) {
 
 
 
+
 // 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
 function sheetStore() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
@@ -908,7 +982,7 @@ function sheetStore() {
   };
   const open = (table) => {
     if (cache[table]) return cache[table];
-    const keys = Object.keys(TABLES[table]);
+    const keys = Object.keys(columnsOf(table));
     const sheet = book.getSheetByName(table) || create(table, keys);
     const [first, ...rows] = sheet.getDataRange().getDisplayValues();
     const header = addColumns(sheet, first, keys);
@@ -920,18 +994,39 @@ function sheetStore() {
     if (i < 0) throw new Error('row not found');
     return i;
   };
-  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && TABLES[table][k] ? encodeCell(TABLES[table][k], patch[k]) : cells[i] ?? ''));
+  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && columnsOf(table)[k] ? encodeCell(columnsOf(table)[k], patch[k]) : cells[i] ?? ''));
+  const addRows = (table, list) => {
+    if (!list.length) return;
+    const t = open(table), first = t.rows.length, cells = list.map((row) => merge(table, t, [], row));
+    t.rows.push(...cells);
+    const lack = t.rows.length + 1 - t.sheet.getMaxRows();
+    if (lack > 0) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), lack + 200);
+    t.sheet.getRange(first + 2, 1, cells.length, t.header.length).setNumberFormat('@').setValues(cells);
+  };
   return {
+    archives: (table) => book.getSheets().map((s) => s.getName()).filter((name) => isArchive(name) && name.startsWith(`${table}_`)),
+    insertMany: addRows,
+    // 이어진 줄끼리 묶어 아래에서부터 지운다
+    removeMany(table, ids) {
+      const t = open(table), at = t.header.indexOf('id'), gone = new Set(ids);
+      if (t.sheet.getMaxRows() <= t.rows.length + 1) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
+      for (let end = t.rows.length - 1; end >= 0; end--) {
+        if (!gone.has(t.rows[end][at])) continue;
+        let start = end;
+        while (start > 0 && gone.has(t.rows[start - 1][at])) start--;
+        t.sheet.deleteRows(start + 2, end - start + 1);
+        end = start;
+      }
+      t.rows = t.rows.filter((r) => !gone.has(r[at]));
+    },
+    // 쓴 것을 시트에 모두 적고, 다음에는 시트에서 다시 읽게 한다
+    sync() { SpreadsheetApp.flush(); for (const table of Object.keys(cache)) delete cache[table]; },
     all: (table) => {
+      if (isArchive(table) && !cache[table] && !book.getSheetByName(table)) return [];
       const t = open(table);
-      return t.rows.map((r) => Object.fromEntries(Object.entries(TABLES[table]).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
+      return t.rows.map((r) => Object.fromEntries(Object.entries(columnsOf(table)).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
     },
-    insert(table, row) {
-      const t = open(table);
-      t.rows.push(merge(table, t, [], row));
-      if (t.rows.length + 1 > t.sheet.getMaxRows()) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 200);
-      write(t, t.rows.length - 1);
-    },
+    insert(table, row) { addRows(table, [row]); },
     update(table, id, patch) {
       const t = open(table), i = indexOf(t, id);
       t.rows[i] = merge(table, t, t.rows[i], patch);
@@ -989,4 +1084,28 @@ function setup() {
   Object.keys(TABLES).forEach((table) => ctx.store.all(table));
   console.log('사장님 가입 코드: ' + issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'));
   console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
+}
+
+// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업한 뒤, 지난 기록을 연도별 표로 옮긴다.
+// 백업에 실패하면 여기서 멈추므로 기록은 옮기지 않는다.
+function monthlyCare() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const ctx = appsScriptContext();
+    const backup = SpreadsheetApp.getActiveSpreadsheet().copy('알바노트 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+    const moved = archiveOldRows(ctx);
+    SpreadsheetApp.flush();
+    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건`);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 운영자가 한 번 실행: 매달 자동 백업을 켜고 첫 백업을 만든다. 다시 실행해도 하나만 남는다.
+function startMonthlyCare() {
+  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'monthlyCare').forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('monthlyCare').timeBased().onMonthDay(1).atHour(4).create();
+  monthlyCare();
+  console.log('매달 자동 백업을 켰습니다.');
 }

@@ -1,6 +1,7 @@
 // 고른 달과 앞 2달, 뒤 1달을 한 번에 보내 달력을 바로 넘길 수 있게 한다. 알바생에게는 본인 자료만 보낸다.
 import { addMonths, monthRange } from '../core/time.js';
 import { cleanMonth } from './validate.js';
+import { rowsBetween } from './archive.js';
 import { readSettings } from './settings.js';
 
 export function loadMonth(ctx, me, p) {
@@ -9,7 +10,7 @@ export function loadMonth(ctx, me, p) {
   const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
-  const shifts = ctx.store.all('shifts').filter(mine);
+  const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
     me, month, months, settings: readSettings(ctx),
     members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
@@ -18,6 +19,6 @@ export function loadMonth(ctx, me, p) {
     requests: shifts.filter((s) => s.change),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
     adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
-    payslips: ctx.store.all('payslips').filter((s) => mine(s) && months.includes(s.month)),
+    payslips: rowsBetween(ctx, 'payslips', from, to).filter((s) => mine(s) && months.includes(s.month)),
   };
 }

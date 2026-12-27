@@ -6,6 +6,7 @@ export function scopeStore(store, storeId) {
   };
   return {
     all: (table) => store.all(table).filter((r) => belongs(table, r)),
+    archives: (table) => store.archives(table),
     insert: (table, row) => store.insert(table, { ...row, storeId }),
     update(table, id, patch) { check(table, id); store.update(table, id, patch); },
     remove(table, id) { check(table, id); store.remove(table, id); },

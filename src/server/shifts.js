@@ -1,19 +1,20 @@
 // 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
 import { esc } from '../core/html.js';
-import { formatDay } from '../core/time.js';
+import { addDays, formatDay } from '../core/time.js';
 import { shiftsOverlap } from '../core/shift-time.js';
 import { cleanShift, need } from './validate.js';
+import { bringBack, findAnywhere, rowsBetween } from './archive.js';
 import { findWorker } from './members.js';
 
 function findShift(ctx, me, id) {
-  const shift = ctx.store.all('shifts').find((s) => s.id === id && (me.role === 'owner' || s.memberId === me.id));
-  need(shift, '근무 기록을 찾을 수 없습니다.');
+  const shift = findAnywhere(ctx, 'shifts', id).row;
+  need(shift && (me.role === 'owner' || shift.memberId === me.id), '근무 기록을 찾을 수 없습니다.');
   return shift;
 }
 
 function needNoOverlap(ctx, memberId, next, exceptId) {
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-  const clash = ctx.store.all('shifts').some((s) => {
+  const clash = rowsBetween(ctx, 'shifts', addDays(next.date, -1), addDays(next.date, 1)).some((s) => {
     if (s.memberId !== memberId || s.id === exceptId) return false;
     const gap = dayGap(next.date, s.date);
     return Math.abs(gap) <= 1 && shiftsOverlap(next, s, gap);
@@ -41,6 +42,7 @@ function notifyOther(ctx, me, shift) {
 
 function requestChange(ctx, me, shift, change) {
   need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
+  bringBack(ctx, 'shifts', shift.id);
   ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
   if (!shift.change) notifyOther(ctx, me, shift);
 }

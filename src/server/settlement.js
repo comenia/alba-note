@@ -1,8 +1,9 @@
 // 월 정산: 주휴수당 줄 주 고르기, 추가 지급·공제, 급여명세서 발송
 import { computePay } from '../core/payroll.js';
 import { buildPayslip, payslipHtml } from '../core/payslip.js';
-import { formatMonth, weekStartOf } from '../core/time.js';
+import { formatMonth, monthRange, weekStartOf } from '../core/time.js';
 import { cleanDate, cleanInt, cleanMonth, cleanText, need } from './validate.js';
+import { rowsBetween } from './archive.js';
 import { findWorker } from './members.js';
 import { readSettings } from './settings.js';
 
@@ -30,7 +31,8 @@ export function removeAdjustment(ctx, me, p) {
 export function sendPayslips(ctx, me, p) {
   const month = cleanMonth(p.month);
   const settings = readSettings(ctx);
-  const [shifts, holidayWeeks, adjustments] = ['shifts', 'weeks', 'adjustments'].map((t) => ctx.store.all(t));
+  const { from, to } = monthRange(month), shifts = rowsBetween(ctx, 'shifts', from, to);
+  const [holidayWeeks, adjustments] = ['weeks', 'adjustments'].map((t) => ctx.store.all(t));
   need(Array.isArray(p.memberIds) && p.memberIds.length, '보낼 사람을 골라 주세요.');
   const results = [...new Set(p.memberIds)].map((id) => {
     const member = findWorker(ctx, id);

@@ -457,7 +457,7 @@ const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAP
 
 
 const OLD_AFTER = 5 * 60000; // 이보다 오래된 달은 보여 주면서 뒤에서 다시 받는다
-const WANTED = [0, -1, 1, -2, -3]; // 보고 있는 달과 넘길 만한 달. 급한 순서
+const WANTED = [0, -1, 1, -2]; // 보고 있는 달과 넘길 만한 달. 처음에는 최근 3개월만 받고, 넘기면 더 앞을 받는다
 
 // 서버는 한 번에 앞 2달부터 뒤 1달까지 보낸다
 const monthsAround = (center) => [-2, -1, 0, 1].map((n) => addMonths(center, n));

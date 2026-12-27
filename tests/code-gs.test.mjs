@@ -5,11 +5,12 @@ import vm from 'node:vm';
 import { createHash, randomUUID } from 'node:crypto';
 import { bundle } from '../scripts/bundle.mjs';
 
-function fakeSheet() {
+function fakeSheet(name) {
   let rows = [], max = 1000;
   return {
     rows: () => rows, getMaxColumns: () => 26, getDataRange: () => ({ getDisplayValues: () => rows.map((x) => [...x]) }),
     getMaxRows: () => max, getLastRow: () => rows.length, setFrozenRows() {}, insertRowsAfter(_, n) { max += n; },
+    getName: () => name, deleteRows(n, k) { assert.ok(n >= 2 && n + k - 1 <= rows.length); rows.splice(n - 1, k); max -= k; assert.ok(max >= 2); },
     deleteRow(n) { assert.ok(n <= rows.length); rows.splice(n - 1, 1); max--; },
     getRange(r, c, h, w) {
       assert.ok(r + h - 1 <= max);
@@ -19,13 +20,14 @@ function fakeSheet() {
   };
 }
 test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => {
-  const sheets = {}, logs = [], mails = [];
+  const sheets = {}, logs = [], mails = [], copies = [], triggers = [];
   const text = (t) => ({ body: t, setMimeType() { return this; } });
   const env = vm.createContext({
     console: { log: (m) => logs.push(m), error: (m) => logs.push(m) },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = fakeSheet()) }), flush() {} },
-    Utilities: { DigestAlgorithm: {}, Charset: {}, getUuid: randomUUID, computeDigest: (_, t) => [...createHash('sha256').update(t).digest()].map((b) => (b > 127 ? b - 256 : b)) },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = fakeSheet(n)), getSheets: () => Object.values(sheets), copy: (n) => { copies.push([n, sheets.shifts.rows().length]); return { getName: () => n }; } }), flush() {} },
+    Utilities: { DigestAlgorithm: {}, Charset: {}, getUuid: randomUUID, formatDate: () => '2026-12-27', computeDigest: (_, t) => [...createHash('sha256').update(t).digest()].map((b) => (b > 127 ? b - 256 : b)) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), newTrigger: (n) => { const t = { getHandlerFunction: () => n, timeBased: () => t, onMonthDay: () => t, atHour: () => t, create: () => triggers.push(t) }; return t; } },
     ContentService: { MimeType: {}, createTextOutput: text },
     MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (m) => mails.push(m) },
   });
@@ -49,4 +51,14 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   assert.equal(old[0].at(-1), 'hiredOn');
   post('addShift', { date: '2026-12-09', start: '09:00', end: '10:00', memo: '메모' }, worker.token);
   assert.equal(post('loadMonth', { month: '2026-12' }, token).shifts[1].memo, '메모');
+  // 매달 관리: 백업하고, 지난 기록은 연도별 표로 옮겨도 그대로 보인다
+  for (let i = 0; i < 1200; i++) sheets.shifts.rows().splice(1 + (i % 2), 0, sheets.shifts.rows()[1].map((x, k) => (k === 0 ? `old${i}` : k === 3 ? `${2024 + (i % 2)}-03-0${1 + (i % 9)}` : x)));
+  sheets.shifts.insertRowsAfter(0, 1200);
+  const seeOld = () => post('loadMonth', { month: '2025-03' }, token).shifts.map((x) => JSON.stringify(x)).sort();
+  const before = seeOld();
+  env.startMonthlyCare(); env.startMonthlyCare();
+  assert.equal(triggers.length, 1); assert.deepEqual(copies.map((c) => c[1]), [1203, 3]);
+  assert.equal(sheets.shifts_2024.rows().length, 601); assert.equal(sheets.shifts_2025.rows().length, 601);
+  assert.equal(before.length, 600); assert.deepEqual(seeOld(), before);
+  assert.equal(post('loadMonth', { month: '2026-12' }, token).shifts.length, 2);
 });

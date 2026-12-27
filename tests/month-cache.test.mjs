@@ -18,10 +18,10 @@ test('새로 받은 달만 바뀌고 전에 받은 달은 남는다', () => {
 test('넘길 만한 달을 겹치지 않게 미리 고른다', () => {
   const loading = new Set(), asked = [], now = 1e9;
   for (let c; (c = nextCenter('2026-12', {}, loading, now));) { asked.push(c); monthsAround(c).forEach((m) => loading.add(m)); }
-  assert.deepEqual(asked, ['2026-12', '2026-08']);
+  assert.deepEqual(asked, ['2026-12']);
   const fetched = Object.fromEntries([...loading].map((m) => [m, now]));
-  for (const m of ['2026-12', '2026-11', '2026-10', '2026-09']) assert.equal(nextCenter(m, fetched, new Set(), now + 1000), '');
-  assert.equal(nextCenter('2026-08', fetched, new Set(), now + 1000), '2026-04');
+  assert.equal(nextCenter('2026-12', fetched, new Set(), now + 1000), '');
+  assert.equal(nextCenter('2026-11', fetched, new Set(), now + 1000), '2026-08');
   assert.equal(nextCenter('2027-01', fetched, new Set(), now + 1000), '2027-04');
   assert.equal(nextCenter('2026-12', fetched, new Set(), now + 10 * 60000), '2026-12');
 });

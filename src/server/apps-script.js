@@ -1,8 +1,9 @@
 // Google Apps Script 연결부: 시트에 저장하고 구글 계정으로 메일을 보낸다
-import { TABLES, encodeCell, decodeCell } from './schema.js';
+import { TABLES, columnsOf, isArchive, encodeCell, decodeCell } from './schema.js';
 import { issueCode } from './devices.js';
 import { APP_URL } from '../config.js';
 import { handleRequest } from './api.js';
+import { archiveOldRows } from './archive.js';
 
 // 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
 function sheetStore() {
@@ -25,7 +26,7 @@ function sheetStore() {
   };
   const open = (table) => {
     if (cache[table]) return cache[table];
-    const keys = Object.keys(TABLES[table]);
+    const keys = Object.keys(columnsOf(table));
     const sheet = book.getSheetByName(table) || create(table, keys);
     const [first, ...rows] = sheet.getDataRange().getDisplayValues();
     const header = addColumns(sheet, first, keys);
@@ -37,18 +38,39 @@ function sheetStore() {
     if (i < 0) throw new Error('row not found');
     return i;
   };
-  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && TABLES[table][k] ? encodeCell(TABLES[table][k], patch[k]) : cells[i] ?? ''));
+  const merge = (table, t, cells, patch) => t.header.map((k, i) => (k in patch && columnsOf(table)[k] ? encodeCell(columnsOf(table)[k], patch[k]) : cells[i] ?? ''));
+  const addRows = (table, list) => {
+    if (!list.length) return;
+    const t = open(table), first = t.rows.length, cells = list.map((row) => merge(table, t, [], row));
+    t.rows.push(...cells);
+    const lack = t.rows.length + 1 - t.sheet.getMaxRows();
+    if (lack > 0) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), lack + 200);
+    t.sheet.getRange(first + 2, 1, cells.length, t.header.length).setNumberFormat('@').setValues(cells);
+  };
   return {
+    archives: (table) => book.getSheets().map((s) => s.getName()).filter((name) => isArchive(name) && name.startsWith(`${table}_`)),
+    insertMany: addRows,
+    // 이어진 줄끼리 묶어 아래에서부터 지운다
+    removeMany(table, ids) {
+      const t = open(table), at = t.header.indexOf('id'), gone = new Set(ids);
+      if (t.sheet.getMaxRows() <= t.rows.length + 1) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 10);
+      for (let end = t.rows.length - 1; end >= 0; end--) {
+        if (!gone.has(t.rows[end][at])) continue;
+        let start = end;
+        while (start > 0 && gone.has(t.rows[start - 1][at])) start--;
+        t.sheet.deleteRows(start + 2, end - start + 1);
+        end = start;
+      }
+      t.rows = t.rows.filter((r) => !gone.has(r[at]));
+    },
+    // 쓴 것을 시트에 모두 적고, 다음에는 시트에서 다시 읽게 한다
+    sync() { SpreadsheetApp.flush(); for (const table of Object.keys(cache)) delete cache[table]; },
     all: (table) => {
+      if (isArchive(table) && !cache[table] && !book.getSheetByName(table)) return [];
       const t = open(table);
-      return t.rows.map((r) => Object.fromEntries(Object.entries(TABLES[table]).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
+      return t.rows.map((r) => Object.fromEntries(Object.entries(columnsOf(table)).map(([k, type]) => [k, decodeCell(type, r[t.header.indexOf(k)])])));
     },
-    insert(table, row) {
-      const t = open(table);
-      t.rows.push(merge(table, t, [], row));
-      if (t.rows.length + 1 > t.sheet.getMaxRows()) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 200);
-      write(t, t.rows.length - 1);
-    },
+    insert(table, row) { addRows(table, [row]); },
     update(table, id, patch) {
       const t = open(table), i = indexOf(t, id);
       t.rows[i] = merge(table, t, t.rows[i], patch);
@@ -106,4 +128,28 @@ function setup() {
   Object.keys(TABLES).forEach((table) => ctx.store.all(table));
   console.log('사장님 가입 코드: ' + issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'));
   console.log('오늘 남은 메일 발송 수: ' + MailApp.getRemainingDailyQuota());
+}
+
+// 매달 1일 새벽에 저절로 실행: 시트를 통째로 복사해 백업한 뒤, 지난 기록을 연도별 표로 옮긴다.
+// 백업에 실패하면 여기서 멈추므로 기록은 옮기지 않는다.
+function monthlyCare() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const ctx = appsScriptContext();
+    const backup = SpreadsheetApp.getActiveSpreadsheet().copy('알바노트 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+    const moved = archiveOldRows(ctx);
+    SpreadsheetApp.flush();
+    console.log(`백업 완료: ${backup.getName()} / 옮긴 근무 ${moved.shifts}건, 명세서 ${moved.payslips}건`);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 운영자가 한 번 실행: 매달 자동 백업을 켜고 첫 백업을 만든다. 다시 실행해도 하나만 남는다.
+function startMonthlyCare() {
+  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'monthlyCare').forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('monthlyCare').timeBased().onMonthDay(1).atHour(4).create();
+  monthlyCare();
+  console.log('매달 자동 백업을 켰습니다.');
 }

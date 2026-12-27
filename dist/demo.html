@@ -384,7 +384,7 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 
 
-const app = { send: null, session: null, saveSession: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
+const app = { send: null, session: null, saveSession: null, saveData: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
 
 function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1036,6 +1036,44 @@ function demoRows(today) {
   return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts };
 }
 
+// ── src/web/month-cache.js ──
+// 받아 둔 달을 모아 두는 규칙: 새로 받은 달만 바꾸고, 다음에 미리 받을 달을 고른다
+
+
+const OLD_AFTER = 5 * 60000; // 이보다 오래된 달은 보여 주면서 뒤에서 다시 받는다
+const WANTED = [0, -1, 1, -2, -3]; // 보고 있는 달과 넘길 만한 달. 급한 순서
+
+// 서버는 한 번에 앞 2달부터 뒤 1달까지 보낸다
+const monthsAround = (center) => [-2, -1, 0, 1].map((n) => addMonths(center, n));
+
+// 새 자료를 기본으로 하고, 이번에 받지 않은 달의 근무·추가금·명세서는 전에 받은 것을 남긴다
+function mergeMonths(old, fresh, now) {
+  const got = fresh.months || [fresh.month];
+  const fetched = { ...old?.fetched, ...Object.fromEntries(got.map((m) => [m, now])) };
+  if (!old) return { ...fresh, months: got, fetched };
+  const keep = (table, monthOf) => {
+    const ids = new Set(fresh[table].map((r) => r.id));
+    return [...old[table].filter((r) => !got.includes(monthOf(r)) && !ids.has(r.id)), ...fresh[table]];
+  };
+  return {
+    ...fresh, fetched,
+    months: [...new Set([...old.months, ...got])],
+    shifts: keep('shifts', (s) => s.date.slice(0, 7)),
+    adjustments: keep('adjustments', (a) => a.month),
+    payslips: keep('payslips', (p) => p.month),
+  };
+}
+
+// 다음에 요청할 달. 받는 중이거나 방금 받은 달은 건너뛰고, 더 받을 것이 없으면 ''
+function nextCenter(month, fetched, loading, now) {
+  for (const n of WANTED) {
+    const m = addMonths(month, n);
+    if (loading.has(m) || now - (fetched[m] || 0) < OLD_AFTER) continue;
+    return n === 0 ? m : addMonths(m, n < 0 ? -1 : 2);
+  }
+  return '';
+}
+
 // ── src/web/ui.js ──
 // 아래에서 올라오는 창, 확인 창, 안내 문구
 
@@ -1429,16 +1467,29 @@ function settingsView() {
 const OWNER_TABS = { calendar: ['달력', calendarView], settlement: ['정산', settlementView], people: ['알바생', peopleView], settings: ['설정', settingsView] };
 const WORKER_TABS = { calendar: ['달력', calendarView], pay: ['급여', myPayView], info: ['내 정보', myInfoView] };
 
-function render() {
-  const root = $('#app');
-  if (!app.session?.token) { root.innerHTML = welcomeView(); return; }
-  if (!app.data) { root.innerHTML = '<div class="welcome"><h1>알바노트</h1><p class="lead">불러오는 중입니다.</p><button class="big" data-do="reload">다시 불러오기</button></div>'; return; }
+const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불러오는 중입니다.</p><button class="big" data-do="reload">다시 불러오기</button></div>`;
+
+function screenHtml() {
+  if (!app.session?.token) return welcomeView();
+  if (!app.data) return waitingView('<h1>알바노트</h1>');
   const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
-  root.innerHTML = `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
+  // 폰에 남겨 둔 자료에는 계좌 등이 없어서 달력만 보여 줄 수 있다
+  const view = app.data.partial && app.tab !== 'calendar' ? waitingView('') : tabs[app.tab][1]();
+  return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
-    <main>${tabs[app.tab][1]()}</main>
+    <main>${view}</main>
     <nav>${Object.entries(tabs).map(([key, [label]]) => `<button data-do="tab" data-to="${key}" ${key === app.tab ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav>`;
+}
+
+let drawn = '';
+function render() {
+  drawn = screenHtml();
+  $('#app').innerHTML = drawn;
+}
+// 뒤에서 자료를 받았을 때: 보이는 것이 같으면 그대로 둬서 넘기던 손가락을 방해하지 않는다
+function renderIfChanged() {
+  if (screenHtml() !== drawn) render();
 }
 
 // ── src/web/client.js ──
@@ -1449,7 +1500,14 @@ function render() {
 
 
 let writes = 0; // 지금까지 시작한 저장 수
+let pending = 0; // 아직 답을 받지 못한 저장 수
 let lastWrite = Promise.resolve();
+const loadingMonths = new Set(); // 지금 받는 중인 달
+
+function keepData(fresh) {
+  app.data = mergeMonths(app.data, fresh, Date.now());
+  app.saveData?.(app.data);
+}
 
 async function request(action, payload) {
   setBusy(1);
@@ -1463,37 +1521,49 @@ async function request(action, payload) {
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
 function call(action, payload) {
-  writes += 1;
+  writes += 1; pending += 1;
   const session = app.session;
   const job = lastWrite.then(async () => {
-    const reply = await request(action, payload);
-    if (reply.fresh && session === app.session) app.data = reply.fresh;
-    return { data: reply.data, fresh: Boolean(reply.fresh) && isAround() };
+    try {
+      const reply = await request(action, payload);
+      if (reply.fresh && session === app.session) keepData(reply.fresh);
+      return { data: reply.data, fresh: Boolean(reply.fresh) };
+    } finally { pending -= 1; }
   });
   lastWrite = job.catch(() => {});
   return job;
 }
 
-// 지금 달의 앞뒤 달까지 받아 두었는지
-function isAround() {
-  const months = app.data?.months || [];
-  return [-1, 0, 1].every((n) => months.includes(addMonths(app.month, n)));
+// center의 앞뒤 달을 받아 모아 둔다
+async function loadAround(center) {
+  const at = writes, busy = pending, session = app.session, months = monthsAround(center);
+  for (const m of months) loadingMonths.add(m);
+  try {
+    const { data } = await request('loadMonth', { month: center });
+    // 저장과 겹쳤으면 옛 자료일 수 있고, 다른 폰으로 바꿨으면 남의 자료이므로 버린다
+    if (busy || at !== writes || session !== app.session) return;
+    keepData(data);
+    // 설정 같은 화면에서 글자를 적는 중이면 지우지 않는다
+    if (!document.activeElement?.matches('#app input')) renderIfChanged();
+  } finally { for (const m of months) loadingMonths.delete(m); }
+  if (!isLoaded()) loadAhead(); // 받는 사이에 더 먼 달로 넘어갔으면 이어서 받는다
+}
+
+// 넘길 만한 달을 미리 받는다. 저장 중이면 저장이 끝난 뒤에 받는다.
+function loadAhead(onError = () => {}) {
+  if (pending || !app.session?.token) return;
+  for (let c; (c = nextCenter(app.month, app.data?.fetched || {}, loadingMonths, Date.now()));) loadAround(c).catch(onError);
 }
 
 async function refresh() {
-  const at = writes, month = app.month, session = app.session;
-  const { data } = await request('loadMonth', { month });
-  // 그 사이 저장했거나 다른 달로 갔거나 다른 폰으로 바꿨으면 버린다
-  if (at !== writes || month !== app.month || session !== app.session) return;
-  app.data = data;
-  // 설정 같은 화면에서 글자를 적는 중이면 지우지 않는다
-  if (!document.activeElement?.matches('#app input')) render();
+  await loadAround(app.month);
+  loadAhead();
 }
 
-// 받아 둔 달이면 바로 보여 주고, 앞뒤 달이 없을 때만 뒤에서 받아 온다
+// 받아 둔 달이면 바로 보여 주고, 모자라거나 오래된 달은 뒤에서 받아 온다
 function showMonth() {
   render();
-  if (!isAround()) refresh().catch((error) => toast(error.message, true));
+  loadAhead((error) => toast(error.message, true));
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
@@ -1518,7 +1588,7 @@ async function save(action, payload, beforeRender = () => {}) {
   try {
     const { data, fresh } = await call(action, payload);
     beforeRender();
-    if (app.session?.token) { if (fresh) render(); else await refresh(); }
+    if (app.session?.token) { if (fresh) { render(); loadAhead(); } else await refresh(); }
     return data;
   } catch (error) {
     if (app.session?.token) refresh().catch(() => {}); // 미리 바꾼 화면을 되돌린다

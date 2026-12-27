@@ -1,7 +1,7 @@
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 import { computePay } from '../core/payroll.js';
 
-export const app = { send: null, session: null, saveSession: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
+export const app = { send: null, session: null, saveSession: null, saveData: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
 
 export function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

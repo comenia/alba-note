@@ -1,7 +1,8 @@
 // 근무 입력·수정 창
 import { app, isOwner, activeWorkers, memberOf } from '../state.js';
 import { openSheet, field, select, val, $ } from '../ui.js';
-import { formatMinutes, isTime } from '../../core/time.js';
+import { timeField } from '../time-input.js';
+import { formatMinutes, readTime } from '../../core/time.js';
 import { shiftNet, legalBreak } from '../../core/shift-time.js';
 import { timeText } from './calendar.js';
 
@@ -13,9 +14,9 @@ function recentTimes(memberId) {
 }
 
 export function updateShiftHint() {
-  const s = { start: $('#start').value, end: $('#end').value, breakMin: Number($('#breakMin').value) || 0 };
+  const s = { start: readTime($('#start').value), end: readTime($('#end').value), breakMin: Number($('#breakMin').value) || 0 };
   const out = $('#shift-sum');
-  if (!isTime(s.start) || !isTime(s.end) || s.start === s.end) { out.textContent = '시작과 끝 시각을 넣으면 근무시간을 계산합니다.'; return; }
+  if (!s.start || !s.end || s.start === s.end) { out.textContent = '오전 9시 7분은 0907, 오후 2시 30분은 1430으로 누르세요.'; return; }
   const net = shiftNet(s), need = legalBreak(net);
   out.textContent = `근무 ${formatMinutes(net)}${s.end < s.start ? ' (다음 날 끝남)' : ''}${s.breakMin < need ? `. 이만큼 일하면 휴게 ${need}분이 필요합니다.` : ''}`;
 }
@@ -32,9 +33,10 @@ export function openShiftForm(shift) {
   const locked = shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required ${val(s.date)}`)}
-    <div class="pair">${field('start', '시작', `type="time" step="60" required ${val(s.start)}`)}${field('end', '끝', `type="time" step="60" required ${val(s.end)}`)}</div>
+    <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
     ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
     ${field('breakMin', '휴게시간 (분)', `type="number" inputmode="numeric" min="0" max="600" ${val(s.breakMin)}`)}
+    <div class="quick">${[0, 30, 60].map((m) => `<button type="button" data-do="useBreak" data-min="${m}">${m ? `${m}분` : '없음'}</button>`).join('')}</div>
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
     <p id="shift-sum" class="sum" aria-live="polite"></p>
     ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? '수정 승인 요청' : '저장'}</button>

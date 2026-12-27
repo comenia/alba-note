@@ -2,6 +2,7 @@
 import { ACTIONS, CHANGES } from './actions.js';
 import { FORMS } from './forms.js';
 import { updateShiftHint, updateRecentTimes } from './views/shift-form.js';
+import { onTimeTyped, onTimeLeft } from './time-input.js';
 
 let working = false; // 저장 중 두 번 눌러도 한 번만 처리
 async function once(work) {
@@ -25,7 +26,10 @@ export function listen() {
   document.addEventListener('change', (e) => {
     const name = e.target.dataset.doChange;
     if (name) once(() => CHANGES[name]({ ...e.target.dataset }, e.target));
+    if (e.target.matches('.time')) onTimeLeft(e.target);
     if (e.target.id === 'memberId') updateRecentTimes();
   });
-  document.addEventListener('input', (e) => { if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
+  document.addEventListener('input', (e) => {
+    if (e.target.matches('.time')) { e.target.setCustomValidity(''); onTimeTyped(e.target, e.inputType); }
+    if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
 }

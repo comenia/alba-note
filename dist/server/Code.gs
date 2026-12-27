@@ -95,6 +95,21 @@ function formatDay(date) {
   return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${'일월화수목금토'[dayOfWeek(date)]})`;
 }
 
+// 숫자만 눌러 적은 시각을 HH:MM으로 바꾼다. 907→09:07, 1430→14:30, 9→09:00. 시각이 아니면 빈 글자.
+function readTime(text) {
+  const digits = String(text ?? '').replace(/\D/g, '');
+  if (!digits || digits.length > 4) return '';
+  const [h, m] = digits.length <= 2 ? [digits, '0'] : [digits.slice(0, -2), digits.slice(-2)];
+  const time = `${pad2(Number(h) === 24 && Number(m) === 0 ? 0 : Number(h))}:${pad2(Number(m))}`;
+  return isTime(time) ? time : '';
+}
+
+// 더 누를 숫자가 없는지. 3~9로 시작하면 세 자리로 끝난다(907).
+function isTimeComplete(text) {
+  const digits = String(text ?? '').replace(/\D/g, '');
+  return digits.length === 4 || (digits.length === 3 && digits[0] >= '3');
+}
+
 // ── src/core/shift-time.js ──
 // 근무 한 건의 길이와 야간 시간 계산
 

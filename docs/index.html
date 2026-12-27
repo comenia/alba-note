@@ -31,6 +31,7 @@ input:disabled{background:var(--soft);color:var(--mute)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px}.check input{width:22px;min-height:22px;height:22px;margin:0;padding:0;flex:none;appearance:auto;-webkit-appearance:auto;accent-color:var(--navy)}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}.row{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}
 .lead{margin:0 0 8px}.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.quick button{font-size:14px;font-weight:500}
+.time{font-size:24px;font-weight:600;text-align:center;letter-spacing:.04em}
 .sum{margin-top:16px;font-weight:600;color:var(--link)}.code{font-size:22px;letter-spacing:.08em}
 
 .top{background:var(--navy);color:var(--on-navy);padding:max(12px,env(safe-area-inset-top)) 16px 0}
@@ -153,6 +154,21 @@ const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g
 const formatMonth = (month) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`;
 function formatDay(date) {
   return `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${'일월화수목금토'[dayOfWeek(date)]})`;
+}
+
+// 숫자만 눌러 적은 시각을 HH:MM으로 바꾼다. 907→09:07, 1430→14:30, 9→09:00. 시각이 아니면 빈 글자.
+function readTime(text) {
+  const digits = String(text ?? '').replace(/\D/g, '');
+  if (!digits || digits.length > 4) return '';
+  const [h, m] = digits.length <= 2 ? [digits, '0'] : [digits.slice(0, -2), digits.slice(-2)];
+  const time = `${pad2(Number(h) === 24 && Number(m) === 0 ? 0 : Number(h))}:${pad2(Number(m))}`;
+  return isTime(time) ? time : '';
+}
+
+// 더 누를 숫자가 없는지. 3~9로 시작하면 세 자리로 끝난다(907).
+function isTimeComplete(text) {
+  const digits = String(text ?? '').replace(/\D/g, '');
+  return digits.length === 4 || (digits.length === 3 && digits[0] >= '3');
 }
 
 // ── src/core/shift-time.js ──
@@ -809,8 +825,37 @@ async function run(work, done) {
   }
 }
 
+// ── src/web/time-input.js ──
+// 시각을 숫자판으로 입력: 숫자를 다 누르면 콜론을 넣고 다음 칸으로 넘어간다
+
+
+
+const NEXT_FIELD = { start: 'end' };
+
+function timeField(id, label, value) {
+  return field(id, label, `class="time" type="text" inputmode="numeric" maxlength="5" autocomplete="off" required placeholder="${id === 'start' ? '0907' : '1430'}" ${val(value)}`);
+}
+
+function onTimeTyped(input, inputType) {
+  if (!inputType?.startsWith('insert') || !isTimeComplete(input.value)) return;
+  const time = readTime(input.value);
+  input.setCustomValidity(time ? '' : '시각을 확인해 주세요. 예: 0907, 1430');
+  if (!time) return input.reportValidity();
+  input.value = time;
+  const next = NEXT_FIELD[input.id] && $(`#${NEXT_FIELD[input.id]}`);
+  if (next) { next.focus(); next.select(); }
+}
+
+// 칸을 떠날 때 "9"처럼 짧게 적은 것도 09:00으로 맞춘다
+function onTimeLeft(input) {
+  const time = readTime(input.value);
+  input.setCustomValidity(time || !input.value ? '' : '시각을 확인해 주세요. 예: 0907, 1430');
+  if (time) input.value = time;
+}
+
 // ── src/web/views/shift-form.js ──
 // 근무 입력·수정 창
+
 
 
 
@@ -825,9 +870,9 @@ function recentTimes(memberId) {
 }
 
 function updateShiftHint() {
-  const s = { start: $('#start').value, end: $('#end').value, breakMin: Number($('#breakMin').value) || 0 };
+  const s = { start: readTime($('#start').value), end: readTime($('#end').value), breakMin: Number($('#breakMin').value) || 0 };
   const out = $('#shift-sum');
-  if (!isTime(s.start) || !isTime(s.end) || s.start === s.end) { out.textContent = '시작과 끝 시각을 넣으면 근무시간을 계산합니다.'; return; }
+  if (!s.start || !s.end || s.start === s.end) { out.textContent = '오전 9시 7분은 0907, 오후 2시 30분은 1430으로 누르세요.'; return; }
   const net = shiftNet(s), need = legalBreak(net);
   out.textContent = `근무 ${formatMinutes(net)}${s.end < s.start ? ' (다음 날 끝남)' : ''}${s.breakMin < need ? `. 이만큼 일하면 휴게 ${need}분이 필요합니다.` : ''}`;
 }
@@ -844,9 +889,10 @@ function openShiftForm(shift) {
   const locked = shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required ${val(s.date)}`)}
-    <div class="pair">${field('start', '시작', `type="time" step="60" required ${val(s.start)}`)}${field('end', '끝', `type="time" step="60" required ${val(s.end)}`)}</div>
+    <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
     ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
     ${field('breakMin', '휴게시간 (분)', `type="number" inputmode="numeric" min="0" max="600" ${val(s.breakMin)}`)}
+    <div class="quick">${[0, 30, 60].map((m) => `<button type="button" data-do="useBreak" data-min="${m}">${m ? `${m}분` : '없음'}</button>`).join('')}</div>
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
     <p id="shift-sum" class="sum" aria-live="polite"></p>
     ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? '수정 승인 요청' : '저장'}</button>
@@ -896,7 +942,8 @@ const ACTIONS = {
   },
   newShift: () => openShiftForm(null),
   editShift: (d) => openShiftForm(findShiftById(d.id)),
-  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#breakMin').value = d.break; updateShiftHint(); },
+  useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); $('#breakMin').value = d.break; updateShiftHint(); },
+  useBreak: (d) => { $('#breakMin').value = d.min; updateShiftHint(); },
   deleteShift: async (d) => {
     if (await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기') && await run(() => call('requestDelete', { id: d.id }), '삭제를 요청했습니다.')) closeSheet();
   },
@@ -940,6 +987,7 @@ const CHANGES = {
 
 
 
+
 const signIn = ({ token }) => { app.saveSession({ token }); app.tab = 'calendar'; };
 const label = () => deviceLabel(navigator.userAgent);
 const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin: Math.round(Number(v.weeklyHours || 0) * 60), deduction: v.deduction });
@@ -964,7 +1012,7 @@ const FORMS = {
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '메일로 확인 번호를 보냈습니다.'),
   shift: async (v, form) => {
-    const id = form.dataset.id, payload = { ...v, breakMin: Number(v.breakMin || 0), id };
+    const id = form.dataset.id, payload = { ...v, start: readTime(v.start), end: readTime(v.end), breakMin: Number(v.breakMin || 0), id };
     const done = await run(async () => {
       await call(id ? 'requestEdit' : 'addShift', payload);
       if (!id && v.date.startsWith(app.month)) app.day = v.date;
@@ -991,6 +1039,7 @@ const FORMS = {
 
 
 
+
 let working = false; // 저장 중 두 번 눌러도 한 번만 처리
 async function once(work) {
   if (working) return;
@@ -1013,9 +1062,12 @@ function listen() {
   document.addEventListener('change', (e) => {
     const name = e.target.dataset.doChange;
     if (name) once(() => CHANGES[name]({ ...e.target.dataset }, e.target));
+    if (e.target.matches('.time')) onTimeLeft(e.target);
     if (e.target.id === 'memberId') updateRecentTimes();
   });
-  document.addEventListener('input', (e) => { if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
+  document.addEventListener('input', (e) => {
+    if (e.target.matches('.time')) { e.target.setCustomValidity(''); onTimeTyped(e.target, e.inputType); }
+    if (['start', 'end', 'breakMin'].includes(e.target.id)) updateShiftHint(); });
 }
 
 // ── src/web/start-live.js ──

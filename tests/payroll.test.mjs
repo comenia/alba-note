@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { computePay, wageOn } from '../src/core/payroll.js';
 import { deductionsFor } from '../src/core/deductions.js';
 import { shiftNet, shiftNight, shiftsOverlap } from '../src/core/shift-time.js';
-import { weekStartOf, paydayOf, addMonths, isDate } from '../src/core/time.js';
+import { weekStartOf, paydayOf, addMonths, isDate, readTime, isTimeComplete } from '../src/core/time.js';
 import { payslipHtml, buildPayslip } from '../src/core/payslip.js';
 
 const settings = { fiveOrMore: false, rates: {}, storeName: '매장', payday: 10 };
@@ -28,6 +28,10 @@ test('날짜 도구', () => {
   assert.equal(paydayOf('2027-01', 31), '2027-02-28');
   assert.equal(addMonths('2026-12', 1), '2027-01');
   assert.ok(!isDate('2026-02-30'));
+});
+test('숫자만 눌러 시각 입력', () => {
+  for (const [typed, time] of [['0907', '09:07'], ['907', '09:07'], ['1430', '14:30'], ['9', '09:00'], ['14:05', '14:05'], ['2400', '00:00'], ['2560', ''], ['960', ''], ['', '']]) assert.equal(readTime(typed), time);
+  assert.ok(isTimeComplete('907') && isTimeComplete('1430') && !isTimeComplete('143') && !isTimeComplete('09'));
 });
 test('기본급은 분까지 계산하고 1원 미만은 올린다', () => {
   assert.equal(line(pay(member(), [shift('2026-12-01', '09:00', '10:07')]), '기본급'), Math.ceil((67 * 10320) / 60));

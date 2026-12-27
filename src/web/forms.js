@@ -1,4 +1,5 @@
 // 입력 창을 보냈을 때 하는 일
+import { readTime } from '../core/time.js';
 import { app } from './state.js';
 import { call, run } from './client.js';
 import { render } from './render.js';
@@ -31,7 +32,7 @@ export const FORMS = {
     app.connectEmail = v.email; app.welcome = 'number'; render();
   }, '메일로 확인 번호를 보냈습니다.'),
   shift: async (v, form) => {
-    const id = form.dataset.id, payload = { ...v, breakMin: Number(v.breakMin || 0), id };
+    const id = form.dataset.id, payload = { ...v, start: readTime(v.start), end: readTime(v.end), breakMin: Number(v.breakMin || 0), id };
     const done = await run(async () => {
       await call(id ? 'requestEdit' : 'addShift', payload);
       if (!id && v.date.startsWith(app.month)) app.day = v.date;

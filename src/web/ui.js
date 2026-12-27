@@ -27,14 +27,14 @@ export function askConfirm(message, yes = '확인') {
 }
 
 let toastTimer;
-export function toast(message, bad = false) {
+export function toast(message, bad = false, stay = false) {
   const el = $('#toast');
   // 열린 창 위에도 보이도록 맨 위 창 안으로 옮긴다
   ($('#confirm[open]') || $('#sheet[open]') || document.body).append(el);
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
+  if (!stay) toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
 }
 
 let busy = 0;

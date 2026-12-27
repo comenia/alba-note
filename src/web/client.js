@@ -2,6 +2,7 @@
 import { app, isLoaded } from './state.js';
 import { mergeMonths, monthsAround, nextCenter } from './month-cache.js';
 import { $, toast, setBusy } from './ui.js';
+import { setSaved } from './pending.js';
 import { whenHandsOff } from './swipe.js';
 import { render, renderIfChanged } from './render.js';
 
@@ -11,15 +12,15 @@ let lastWrite = Promise.resolve();
 const loadingMonths = new Set(); // 지금 받는 중인 달
 
 function keepData(fresh) {
-  app.data = mergeMonths(app.data, fresh, Date.now());
-  app.saveData?.(app.data);
+  setSaved(mergeMonths(app.saved, fresh, Date.now()));
+  app.saveData?.(app.saved);
 }
 
 async function request(action, payload, quiet = false) {
   if (!quiet) setBusy(1);
   try {
     const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
-    if (reply.signedOut) { app.saveSession({ token: '' }); app.data = null; app.unsaved = []; app.welcome = 'home'; render(); }
+    if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
     if (!reply.ok) throw new Error(reply.error);
     return reply;
   } finally { if (!quiet) setBusy(-1); }
@@ -77,10 +78,13 @@ export function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-export async function run(work, done) {
+// doing은 서버 답이 올 때까지 떠 있는 안내다.
+export async function run(work, done, doing) {
   if ($('#problem')) $('#problem').textContent = '';
   try {
-    const result = await work();
+    const job = work();
+    if (doing) toast(doing, false, true);
+    const result = await job;
     if (done) toast(done);
     return result ?? true;
   } catch (error) {

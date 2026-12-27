@@ -2,8 +2,7 @@
 import { app } from './state.js';
 import { save } from './client.js';
 import { render } from './render.js';
-
-const copiesOf = (id) => [...app.data.shifts, ...app.data.requests].filter((s) => s.id === id);
+import { addPending, changeShift } from './pending.js';
 
 export async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
@@ -16,22 +15,21 @@ export async function addShiftNow(shift) {
   } finally { drop(); if (app.data) render(); }
 }
 
-export function askChangeNow(id, change, action, payload) {
-  const copies = copiesOf(id), first = !copies[0].change;
-  for (const s of copies) s.change = { ...change, by: app.data.me.role };
-  if (first) app.data.requests.push({ ...copies[0] });
+async function changeNow(id, edit, action, payload) {
+  const drop = addPending(changeShift(id, edit));
   render();
-  return save(action, payload);
+  try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
+}
+
+export function askChangeNow(id, change, action, payload) {
+  const by = app.data.me.role;
+  return changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
 }
 
 export function answerNow(id, accept) {
-  const shift = copiesOf(id)[0], seen = JSON.stringify(shift.change), change = shift.change;
-  app.data.requests = app.data.requests.filter((s) => s.id !== id);
-  if (accept && change.kind === 'delete') app.data.shifts = app.data.shifts.filter((s) => s.id !== id);
-  for (const s of copiesOf(id)) {
-    if (accept) for (const k of ['date', 'start', 'end', 'memo']) s[k] = change[k];
-    s.change = null;
-  }
-  render();
-  return save('answerChange', { id, accept, seen });
+  const { change } = app.data.requests.find((s) => s.id === id), { date, start, end, memo } = change;
+  const edit = (s) => (!accept ? { ...s, change: null, saving: true } : change.kind === 'delete' ? null : { ...s, date, start, end, memo, change: null, saving: true });
+  return changeNow(id, edit, 'answerChange', { id, accept, seen: JSON.stringify(change) });
 }
+
+export const cancelNow = (id) => changeNow(id, (s) => ({ ...s, change: null, saving: true }), 'cancelChange', { id });

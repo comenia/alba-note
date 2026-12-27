@@ -413,7 +413,7 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 
 
-const app = { send: null, session: null, saveSession: null, saveData: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
+const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', welcome: 'home', invite: null, demo: false };
 
 function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1150,6 +1150,40 @@ function demoRows(today) {
   return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts };
 }
 
+// ── src/web/pending.js ──
+// 서버 답을 기다리는 변경: 서버에서 받은 자료(app.saved) 위에 덧그려 보여 준다.
+// 답이 오거나 실패하면 덧그린 것만 떼므로, 실패하면 저절로 원래대로 돌아간다.
+
+
+let changes = [];
+
+function drawPending() {
+  app.data = app.saved && changes.reduce((data, change) => change(data), app.saved);
+}
+function setSaved(data) {
+  if (!data) changes = [];
+  app.saved = data;
+  drawPending();
+}
+// 덧그리고, 떼는 함수를 돌려준다
+function addPending(change) {
+  changes.push(change);
+  drawPending();
+  return () => { changes = changes.filter((c) => c !== change); drawPending(); };
+}
+
+// 근무 하나를 바꾼다. edit이 null을 돌려주면 지운다. 승인 대기 목록도 함께 맞춘다.
+const changeShift = (id, edit) => (data) => {
+  const shift = [...data.shifts, ...data.requests].find((s) => s.id === id);
+  if (!shift) return data;
+  const next = edit(shift);
+  return {
+    ...data,
+    shifts: data.shifts.flatMap((s) => (s.id !== id ? [s] : next ? [next] : [])),
+    requests: [...data.requests.filter((s) => s.id !== id), ...(next?.change ? [next] : [])],
+  };
+};
+
 // ── src/web/month-cache.js ──
 // 받아 둔 달을 모아 두는 규칙: 새로 받은 달만 바꾸고, 다음에 미리 받을 달을 고른다
 
@@ -1218,14 +1252,14 @@ function askConfirm(message, yes = '확인') {
 }
 
 let toastTimer;
-function toast(message, bad = false) {
+function toast(message, bad = false, stay = false) {
   const el = $('#toast');
   // 열린 창 위에도 보이도록 맨 위 창 안으로 옮긴다
   ($('#confirm[open]') || $('#sheet[open]') || document.body).append(el);
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
+  if (!stay) toastTimer = setTimeout(() => { el.className = ''; }, bad ? 5000 : 2500);
 }
 
 let busy = 0;
@@ -1393,7 +1427,7 @@ function requestCard(shift) {
   const memo = c.kind === 'edit' && c.memo !== shift.memo ? `<small>메모: ${esc(c.memo || '지움')}</small>` : '';
   return `<li class="request"><div><strong>${esc(who)}${formatDay(shift.date)}</strong>
     <span><s>${timeText(shift)}</s></span><span>${c.kind === 'delete' ? '삭제 요청' : `${moved}${timeText(c)}`}</span>${memo}</div>
-    <div class="row">${byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
+    <div class="row">${shift.sending ? '<em>요청을 보내는 중</em>' : byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
       : `<button data-do="answer" data-id="${shift.id}">거절</button><button class="primary" data-do="answer" data-id="${shift.id}" data-accept="1">승인</button>`}</div></li>`;
 }
 
@@ -1405,9 +1439,9 @@ function requestsBlock() {
 }
 
 function shiftRow(s, title, detail) {
-  const note = s.saving ? '저장 중' : s.change ? '수정 승인 대기' : '';
+  const note = s.saving ? '저장 중' : s.sending ? '요청을 보내는 중' : s.change ? '수정 승인 대기' : '';
   const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
-  return `<li><button class="shift" ${s.saving ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
+  return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
     <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`;
 }
 const newButton = (label) => `<button class="primary big" data-do="newShift">${label}</button>`;
@@ -1668,21 +1702,22 @@ function renderIfChanged() {
 
 
 
+
 let writes = 0; // 지금까지 시작한 저장 수
 let pending = 0; // 아직 답을 받지 못한 저장 수
 let lastWrite = Promise.resolve();
 const loadingMonths = new Set(); // 지금 받는 중인 달
 
 function keepData(fresh) {
-  app.data = mergeMonths(app.data, fresh, Date.now());
-  app.saveData?.(app.data);
+  setSaved(mergeMonths(app.saved, fresh, Date.now()));
+  app.saveData?.(app.saved);
 }
 
 async function request(action, payload, quiet = false) {
   if (!quiet) setBusy(1);
   try {
     const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
-    if (reply.signedOut) { app.saveSession({ token: '' }); app.data = null; app.unsaved = []; app.welcome = 'home'; render(); }
+    if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
     if (!reply.ok) throw new Error(reply.error);
     return reply;
   } finally { if (!quiet) setBusy(-1); }
@@ -1740,10 +1775,13 @@ function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-async function run(work, done) {
+// doing은 서버 답이 올 때까지 떠 있는 안내다.
+async function run(work, done, doing) {
   if ($('#problem')) $('#problem').textContent = '';
   try {
-    const result = await work();
+    const job = work();
+    if (doing) toast(doing, false, true);
+    const result = await job;
     if (done) toast(done);
     return result ?? true;
   } catch (error) {
@@ -1775,7 +1813,6 @@ async function save(action, payload, beforeRender = () => {}) {
 
 
 
-const copiesOf = (id) => [...app.data.shifts, ...app.data.requests].filter((s) => s.id === id);
 
 async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
@@ -1788,25 +1825,24 @@ async function addShiftNow(shift) {
   } finally { drop(); if (app.data) render(); }
 }
 
-function askChangeNow(id, change, action, payload) {
-  const copies = copiesOf(id), first = !copies[0].change;
-  for (const s of copies) s.change = { ...change, by: app.data.me.role };
-  if (first) app.data.requests.push({ ...copies[0] });
+async function changeNow(id, edit, action, payload) {
+  const drop = addPending(changeShift(id, edit));
   render();
-  return save(action, payload);
+  try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
+}
+
+function askChangeNow(id, change, action, payload) {
+  const by = app.data.me.role;
+  return changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
 }
 
 function answerNow(id, accept) {
-  const shift = copiesOf(id)[0], seen = JSON.stringify(shift.change), change = shift.change;
-  app.data.requests = app.data.requests.filter((s) => s.id !== id);
-  if (accept && change.kind === 'delete') app.data.shifts = app.data.shifts.filter((s) => s.id !== id);
-  for (const s of copiesOf(id)) {
-    if (accept) for (const k of ['date', 'start', 'end', 'memo']) s[k] = change[k];
-    s.change = null;
-  }
-  render();
-  return save('answerChange', { id, accept, seen });
+  const { change } = app.data.requests.find((s) => s.id === id), { date, start, end, memo } = change;
+  const edit = (s) => (!accept ? { ...s, change: null, saving: true } : change.kind === 'delete' ? null : { ...s, date, start, end, memo, change: null, saving: true });
+  return changeNow(id, edit, 'answerChange', { id, accept, seen: JSON.stringify(change) });
 }
+
+const cancelNow = (id) => changeNow(id, (s) => ({ ...s, change: null, saving: true }), 'cancelChange', { id });
 
 // ── src/web/time-input.js ──
 // 시각을 숫자판으로 입력: 숫자를 다 누르면 콜론을 넣고 다음 칸으로 넘어간다
@@ -1938,10 +1974,10 @@ const ACTIONS = {
   deleteShift: async (d) => {
     if (!(await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기'))) return;
     closeSheet();
-    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), '삭제를 요청했습니다.');
+    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
-  answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.'),
-  cancelChange: (d) => run(() => save('cancelChange', { id: d.id }), '요청을 취소했습니다.'),
+  answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
+  cancelChange: (d) => run(() => cancelNow(d.id), '요청을 취소했습니다.', '취소하는 중입니다.'),
   openPay: (d) => openPayDetail(d.id),
   sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
   sendAll: () => {
@@ -2019,7 +2055,7 @@ const FORMS = {
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
     const saved = await run(() => (id ? askChangeNow(id, { kind: 'edit', ...shift }, 'requestEdit', { ...shift, id }) : addShiftNow({ ...shift, memberId: v.memberId })),
-      id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.');
+      id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
     if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
   },
   adjustment: async (v, form) => {
@@ -2088,6 +2124,7 @@ function listen() {
 
 
 
+
 const mails = [];
 const demoHash = (text) => { let a = 5381, b = 52711; for (const c of text) { a = (a * 33) ^ c.charCodeAt(0); b = (b * 31) ^ c.charCodeAt(0); } return `${a >>> 0}-${b >>> 0}`; };
 const demoId = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');
@@ -2106,7 +2143,8 @@ function startDemo() {
   function showPhone(key) {
     current = key;
     closeSheet();
-    Object.assign(app, { session: { token: phones[key].token }, data: null, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
+    setSaved(null);
+    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
     drawBar(); render();
     if (app.session.token) run(refresh);
   }

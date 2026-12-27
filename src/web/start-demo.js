@@ -5,6 +5,7 @@ import { createMemoryStore } from '../server/memory-store.js';
 import { registerDevice, issueCode } from '../server/devices.js';
 import { handleRequest } from '../server/api.js';
 import { demoRows } from './demo-data.js';
+import { setSaved } from './pending.js';
 import { listen } from './events.js';
 import { render } from './render.js';
 import { refresh, run } from './client.js';
@@ -28,7 +29,8 @@ function startDemo() {
   function showPhone(key) {
     current = key;
     closeSheet();
-    Object.assign(app, { session: { token: phones[key].token }, data: null, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
+    setSaved(null);
+    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', welcome: 'home' });
     drawBar(); render();
     if (app.session.token) run(refresh);
   }

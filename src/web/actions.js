@@ -7,7 +7,7 @@ import { render } from './render.js';
 import { $, askConfirm, closeSheet, openSheet, toast } from './ui.js';
 import { plainUrl } from './links.js';
 import { install } from './install.js';
-import { answerNow, askChangeNow } from './optimistic.js';
+import { answerNow, askChangeNow, cancelNow } from './optimistic.js';
 import { openShiftForm, updateShiftHint } from './views/shift-form.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteForm, openInviteResult, openMemberForm } from './views/people.js';
@@ -54,10 +54,10 @@ export const ACTIONS = {
   deleteShift: async (d) => {
     if (!(await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기'))) return;
     closeSheet();
-    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), '삭제를 요청했습니다.');
+    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
-  answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.'),
-  cancelChange: (d) => run(() => save('cancelChange', { id: d.id }), '요청을 취소했습니다.'),
+  answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
+  cancelChange: (d) => run(() => cancelNow(d.id), '요청을 취소했습니다.', '취소하는 중입니다.'),
   openPay: (d) => openPayDetail(d.id),
   sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
   sendAll: () => {

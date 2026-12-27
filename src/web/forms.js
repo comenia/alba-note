@@ -46,7 +46,7 @@ export const FORMS = {
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
     const saved = await run(() => (id ? askChangeNow(id, { kind: 'edit', ...shift }, 'requestEdit', { ...shift, id }) : addShiftNow({ ...shift, memberId: v.memberId })),
-      id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.');
+      id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
     if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
   },
   adjustment: async (v, form) => {

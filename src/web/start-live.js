@@ -5,6 +5,7 @@ import { deviceLabel, inviteCodeIn, isIos, moveCodeIn } from './links.js';
 import { listen } from './events.js';
 import { render } from './render.js';
 import { refresh, run, save } from './client.js';
+import { setSaved } from './pending.js';
 import { startLiveUpdate } from './live-update.js';
 import { watchInstall } from './install.js';
 import { clearCopy, readCopy, saveCopy } from './phone-copy.js';
@@ -27,7 +28,7 @@ function startLive() {
   app.saveSession = (session) => { app.session = session; clearCopy(); localStorage.setItem(SAVED, JSON.stringify(session)); };
   app.session = { token: saved.token || '' };
   app.saveData = saveCopy;
-  if (app.session.token) app.data = readCopy();
+  if (app.session.token) setSaved(readCopy());
   app.send = sendToServer;
   app.month = todayText().slice(0, 7);
   // 아이폰은 지금 주소로 홈 화면에 추가되어야 코드가 따라가므로 시작 주소가 적힌 파일을 쓰지 않는다

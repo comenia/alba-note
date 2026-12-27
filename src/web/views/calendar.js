@@ -28,7 +28,7 @@ function requestCard(shift) {
   const memo = c.kind === 'edit' && c.memo !== shift.memo ? `<small>메모: ${esc(c.memo || '지움')}</small>` : '';
   return `<li class="request"><div><strong>${esc(who)}${formatDay(shift.date)}</strong>
     <span><s>${timeText(shift)}</s></span><span>${c.kind === 'delete' ? '삭제 요청' : `${moved}${timeText(c)}`}</span>${memo}</div>
-    <div class="row">${byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
+    <div class="row">${shift.sending ? '<em>요청을 보내는 중</em>' : byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
       : `<button data-do="answer" data-id="${shift.id}">거절</button><button class="primary" data-do="answer" data-id="${shift.id}" data-accept="1">승인</button>`}</div></li>`;
 }
 
@@ -40,9 +40,9 @@ function requestsBlock() {
 }
 
 function shiftRow(s, title, detail) {
-  const note = s.saving ? '저장 중' : s.change ? '수정 승인 대기' : '';
+  const note = s.saving ? '저장 중' : s.sending ? '요청을 보내는 중' : s.change ? '수정 승인 대기' : '';
   const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
-  return `<li><button class="shift" ${s.saving ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
+  return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
     <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`;
 }
 const newButton = (label) => `<button class="primary big" data-do="newShift">${label}</button>`;

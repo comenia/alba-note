@@ -17,5 +17,5 @@ export function demoRows(today) {
   const shift = last('w1'), before = { date: shift.date, start: shift.start, end: shift.end, memo: '' }, after = { ...before, end: '14:40', memo: '마감 정리' };
   Object.assign(shift, after);
   const edits = [{ id: 'e1', shiftId: shift.id, memberId: 'w1', date: shift.date, by: 'worker', at: new Date().toISOString(), before, after }];
-  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts, edits };
+  return { stores: [{ id: 'cafe', storeName: '우리 카페', payday: 1, rates: {} }], members, shifts, edits };
 }

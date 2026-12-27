@@ -14,7 +14,7 @@ function world() {
   const store = { ...raw, all: (t) => { reads.push(t); return raw.all(t); } };
   let time = Date.parse('2029-12-15T03:00:00Z'), n = 0;
   const base = { store, now: () => time, newId: () => `n${++n}`, mail() {} };
-  raw.insert('stores', { id: 's', storeName: '매장', payday: 1, rates: {}, fiveOrMore: false });
+  raw.insert('stores', { id: 's', storeName: '매장', payday: 1, rates: {} });
   raw.insert('members', { id: 'boss', storeId: 's', role: 'owner', name: '사장', email: 'b@b.com', status: 'active', wages: [] });
   for (let w = 1; w <= 5; w++) {
     raw.insert('members', { id: `w${w}`, storeId: 's', role: 'worker', name: `알바${w}`, email: `w${w}@a.com`, status: 'active', deduction: 'none', wages: [{ from: '2026-01-01', wage: 10320 }] });

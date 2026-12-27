@@ -11,7 +11,6 @@ export function settingsView() {
   return `<section class="page"><h2>매장 설정</h2><form data-form="settings" data-year="${year}">
     ${field('storeName', '매장 이름', `required maxlength="30" ${val(settings.storeName)}`)}
     ${select('payday', '급여일', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? '말일' : `${i + 1}일`]), settings.payday, '전달 1일부터 말일까지의 근무분을 이날 지급합니다.')}
-    <label class="check"><input type="checkbox" id="fiveOrMore" name="fiveOrMore" ${settings.fiveOrMore ? 'checked' : ''}>상시 근무자 5인 이상 (연장·야간 가산수당 계산)</label>
     <h3>${year}년 최저임금과 공제 요율</h3>
     <div class="pair">${num('minWage', '최저임금 (원)', 1)}${num('pension', '국민연금 (%)', 0.001)}</div><div class="pair">${num('health', '건강보험 (%)', 0.001)}${num('care', '장기요양 (건보료의 %)', 0.001)}</div>${num('employment', '고용보험 (%)', 0.001)}
     <p class="note">달력에서 고른 연도의 값입니다. ${minWageOf(year, settings.rates) ? '최저임금보다 낮은 시급은 1월 1일 근무분부터 자동으로 올라갑니다.' : `${year}년 금액이 아직 확인되지 않아 가장 가까운 해의 값을 보여 줍니다. 시급은 자동으로 올리지 않았습니다.`}</p><button class="primary big">저장</button></form>

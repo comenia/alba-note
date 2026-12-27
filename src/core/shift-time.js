@@ -1,4 +1,4 @@
-// 근무 한 건의 길이와 야간 시간 계산
+// 근무 한 건의 길이와 겹침 계산
 import { toMinutes } from './time.js';
 
 const DAY = 1440;
@@ -14,13 +14,6 @@ export function shiftSpan(shift) {
 // 출근부터 퇴근까지 전부 근무시간으로 본다
 export function shiftNet(shift) {
   return shiftSpan(shift).gross;
-}
-
-// 22:00~06:00과 겹치는 분
-export function shiftNight(shift) {
-  const { start, end } = shiftSpan(shift);
-  const overlap = (a, b) => Math.max(0, Math.min(end, b) - Math.max(start, a));
-  return overlap(0, 360) + overlap(1320, DAY + 360) + overlap(DAY + 1320, DAY * 2);
 }
 
 export function shiftsOverlap(a, b, dayGap) {

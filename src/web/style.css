@@ -55,6 +55,7 @@ nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:center;
 nav button{flex:1;max-width:160px;background:none;color:var(--mute);min-height:52px}nav [aria-current]{color:var(--link);background:var(--soft);font-weight:700}
 
 .guide{background:var(--soft);border-radius:14px;padding:16px;margin-bottom:20px}.guide ol{margin:8px 0;padding-left:22px}.guide .code{color:var(--link)}.button{display:block;text-align:center;background:var(--navy);color:var(--on-navy);border-radius:10px;padding:13px;margin-top:12px;font-weight:600;text-decoration:none}
+.locked{border:0;margin:0;padding:0;min-width:0}
 #problem:empty{display:none}#problem{background:light-dark(#fde8e6,#4a1c19);color:var(--red);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-weight:600}.guide+.plain{width:100%}
 .welcome{max-width:440px;margin:auto;padding:48px 20px}.welcome h1{font-size:34px;margin-bottom:12px}
 .mark{display:grid;grid-template-columns:repeat(3,18px);gap:6px;padding:26px 14px 14px;width:max-content;background:var(--navy);border-radius:16px;margin-bottom:20px}.mark i{height:18px;border-radius:5px;background:#fff}.mark i:nth-child(2),.mark i:nth-child(4){background:#7fb0ff}

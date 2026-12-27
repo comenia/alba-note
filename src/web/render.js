@@ -19,8 +19,9 @@ function screenHtml() {
   if (!app.data) return waitingView('<h1>알바노트</h1>');
   const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
-  // 폰에 남겨 둔 자료에는 계좌 등이 없어서 달력만 보여 줄 수 있다
-  const view = app.data.partial && app.tab !== 'calendar' ? waitingView('') : tabs[app.tab][1]();
+  // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
+  const locked = app.data.fromPhone && ['info', 'settings'].includes(app.tab), page = tabs[app.tab][1]();
+  const view = locked ? `<fieldset class="locked" disabled>${page}</fieldset>` : page;
   return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
     <main>${view}</main>

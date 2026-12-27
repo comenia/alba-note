@@ -67,6 +67,7 @@ nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:center;
 nav button{flex:1;max-width:160px;background:none;color:var(--mute);min-height:52px}nav [aria-current]{color:var(--link);background:var(--soft);font-weight:700}
 
 .guide{background:var(--soft);border-radius:14px;padding:16px;margin-bottom:20px}.guide ol{margin:8px 0;padding-left:22px}.guide .code{color:var(--link)}.button{display:block;text-align:center;background:var(--navy);color:var(--on-navy);border-radius:10px;padding:13px;margin-top:12px;font-weight:600;text-decoration:none}
+.locked{border:0;margin:0;padding:0;min-width:0}
 #problem:empty{display:none}#problem{background:light-dark(#fde8e6,#4a1c19);color:var(--red);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-weight:600}.guide+.plain{width:100%}
 .welcome{max-width:440px;margin:auto;padding:48px 20px}.welcome h1{font-size:34px;margin-bottom:12px}
 .mark{display:grid;grid-template-columns:repeat(3,18px);gap:6px;padding:26px 14px 14px;width:max-content;background:var(--navy);border-radius:16px;margin-bottom:20px}.mark i{height:18px;border-radius:5px;background:#fff}.mark i:nth-child(2),.mark i:nth-child(4){background:#7fb0ff}
@@ -906,8 +907,9 @@ function screenHtml() {
   if (!app.data) return waitingView('<h1>알바노트</h1>');
   const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
-  // 폰에 남겨 둔 자료에는 계좌 등이 없어서 달력만 보여 줄 수 있다
-  const view = app.data.partial && app.tab !== 'calendar' ? waitingView('') : tabs[app.tab][1]();
+  // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
+  const locked = app.data.fromPhone && ['info', 'settings'].includes(app.tab), page = tabs[app.tab][1]();
+  const view = locked ? `<fieldset class="locked" disabled>${page}</fieldset>` : page;
   return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
     <main>${view}</main>
@@ -1209,7 +1211,7 @@ const ACTIONS = {
   },
   removeAdjustment: async (d) => { if (await run(() => save('removeAdjustment', { id: d.id }), '삭제했습니다.')) openPayDetail(d.member); },
   openInvite: openInviteForm,
-  openMember: (d) => openMemberForm(d.id),
+  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }),
   reinvite: async (d) => {
     const invite = await run(() => save('reinviteMember', { id: d.id }));
     if (invite) openInviteResult(invite);
@@ -1369,27 +1371,23 @@ function listen() {
 }
 
 // ── src/web/phone-copy.js ──
-// 앱을 열자마자 달력을 보여 주려고 이 폰에 남겨 두는 자료. 연결이 끊기면 지운다.
-// 이메일, 전화번호, 생년월일, 계좌, 명세서 내용은 남기지 않는다.
+// 앱을 열자마자 화면을 보여 주려고 이 폰에 남겨 두는 자료. 서버가 이 폰에 보낸 것만 있고, 연결이 끊기면 지운다.
 const COPY = 'alba-note-data';
 
-const forCalendar = ({ id, role, name, status, hiredOn, createdAt, wages, weeklyMin, deduction }) => ({ id, role, name, status, hiredOn, createdAt, wages, weeklyMin, deduction });
-
-function withoutPrivate(data) {
-  return {
-    partial: true, fetched: {}, months: data.months, settings: data.settings, me: forCalendar(data.me), members: data.members.map(forCalendar),
-    devices: [], payslips: [], shifts: data.shifts, requests: data.requests, holidayWeeks: data.holidayWeeks, adjustments: data.adjustments,
-  };
-}
+// fromPhone: 새 자료를 받기 전이라 옛 내용일 수 있다는 표시
+const copyOf = (data) => ({ ...data, fetched: {}, fromPhone: true });
 
 const clearCopy = () => localStorage.removeItem(COPY);
 
 // 저장 공간이 없어도 앱은 그대로 쓸 수 있어야 한다
 function saveCopy(data) {
-  try { localStorage.setItem(COPY, JSON.stringify(withoutPrivate(data))); } catch { clearCopy(); }
+  try { localStorage.setItem(COPY, JSON.stringify(copyOf(data))); } catch { clearCopy(); }
 }
 function readCopy() {
-  try { return JSON.parse(localStorage.getItem(COPY)); } catch { return null; }
+  try {
+    const data = JSON.parse(localStorage.getItem(COPY));
+    return data?.fromPhone ? data : null; // 연락처가 빠진 예전 자료는 쓰지 않는다
+  } catch { return null; }
 }
 
 // ── src/web/start-live.js ──

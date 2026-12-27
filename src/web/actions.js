@@ -66,7 +66,7 @@ export const ACTIONS = {
   },
   removeAdjustment: async (d) => { if (await run(() => save('removeAdjustment', { id: d.id }), '삭제했습니다.')) openPayDetail(d.member); },
   openInvite: openInviteForm,
-  openMember: (d) => openMemberForm(d.id),
+  openMember: (d) => run(async () => { if (app.data.fromPhone) await refresh(); openMemberForm(d.id); }),
   reinvite: async (d) => {
     const invite = await run(() => save('reinviteMember', { id: d.id }));
     if (invite) openInviteResult(invite);

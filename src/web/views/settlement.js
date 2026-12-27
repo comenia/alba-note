@@ -21,13 +21,16 @@ function periodText() {
 }
 const loading = '<section class="page"><p>불러오는 중입니다.</p></section>';
 
+// 급여를 보낼 때 바로 쓰는 계좌
+const bankRow = (m) => `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`;
+
 export function settlementView() {
   if (!isLoaded()) return loading;
   const rows = payRows(), total = rows.reduce((t, r) => t + r.pay.net, 0);
   const payable = rows.filter((r) => r.pay.gross > 0);
   return `<div class="summary one"><div><small>지급할 알바비</small><strong>${formatWon(total)}</strong><small>${periodText()}</small></div></div>
     <section class="page"><ul class="list">${rows.map(({ member, pay }) => `<li><button class="shift" data-do="openPay" data-id="${member.id}"><i class="dot c${memberColor(member.id)}"></i>
-      <span><strong>${esc(member.name)}</strong><small>${pay.workDays}일, ${formatMinutes(pay.workMin)}${lowWage(member) ? ' · 시급이 최저임금보다 낮음' : ''}</small></span><span class="end"><b>${formatWon(pay.net)}</b>${sentLabel(member.id, pay)}</span></button></li>`).join('') || '<li class="empty">이 달에 정산할 알바생이 없습니다.</li>'}</ul>
+      <span><strong>${esc(member.name)}</strong><small>${pay.workDays}일, ${formatMinutes(pay.workMin)}${lowWage(member) ? ' · 시급이 최저임금보다 낮음' : ''}</small></span><span class="end"><b>${formatWon(pay.net)}</b>${sentLabel(member.id, pay)}</span></button>${bankRow(member)}</li>`).join('') || '<li class="empty">이 달에 정산할 알바생이 없습니다.</li>'}</ul>
     ${payable.length ? `<button class="primary big" data-do="sendAll">명세서 전체 발송 (${payable.length}명)</button>` : ''}</section>`;
 }
 

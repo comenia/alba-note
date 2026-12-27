@@ -1280,6 +1280,9 @@ function field(id, label, attrs, hint = '') {
 function select(id, label, options, value, hint = '') {
   return `<label for="${id}">${label}<select id="${id}" name="${id}">${options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
 }
+// 이 폰에서 돌고 있는 앱 버전. 체험판에는 없다.
+const appVersion = () => $('meta[name="app-version"]')?.content || '';
+const versionNote = () => (appVersion() ? `<p class="note">앱 버전 ${appVersion().slice(0, 4)}</p>` : '');
 const val = (v) => `value="${esc(v)}"`;
 
 // ── src/web/swipe.js ──
@@ -1433,7 +1436,7 @@ function requestCard(shift) {
   const memo = c.kind === 'edit' && c.memo !== shift.memo ? `<small>메모: ${esc(c.memo || '지움')}</small>` : '';
   return `<li class="request"><div><strong>${esc(who)}${formatDay(shift.date)}</strong>
     <span><s>${timeText(shift)}</s></span><span>${c.kind === 'delete' ? '삭제 요청' : `${moved}${timeText(c)}`}</span>${memo}</div>
-    <div class="row">${shift.sending ? '<em>요청을 보내는 중</em>' : byMe ? `<em>상대 승인을 기다리는 중</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
+    <div class="row">${byMe ? `<em>${shift.sending ? '요청을 보내는 중' : '상대 승인을 기다리는 중'}</em><button data-do="cancelChange" data-id="${shift.id}">요청 취소</button>`
       : `<button data-do="answer" data-id="${shift.id}">거절</button><button class="primary" data-do="answer" data-id="${shift.id}" data-accept="1">승인</button>`}</div></li>`;
 }
 
@@ -1629,7 +1632,7 @@ function openMemberForm(id) {
 function myInfoView() {
   return `<section class="page"><h2>내 정보</h2><form data-form="profile">${personFields(app.data.me)}<button class="primary big">저장</button></form>
     <p class="note">폰을 바꾸면 새 폰에서 앱을 열고 "폰을 바꿨어요"를 누르세요. 위 이메일로 번호가 갑니다.</p>
-    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}</section>`;
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
 }
 
 // ── src/web/views/settings.js ──
@@ -1652,7 +1655,7 @@ function settingsView() {
     <p class="note">달력에서 고른 연도의 값입니다. ${minWageOf(year, settings.rates) ? '최저임금보다 낮은 시급은 1월 1일 근무분부터 자동으로 올라갑니다.' : `${year}년 금액이 아직 확인되지 않아 가장 가까운 해의 값을 보여 줍니다. 시급은 자동으로 올리지 않았습니다.`}</p><button class="primary big">저장</button></form>
     <h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
     <h2>내 기기</h2><ul class="weeks">${devices.filter((d) => d.memberId === me.id).map((d) => `<li><span>${esc(d.label || '기기')}<small>${d.createdAt.slice(0, 10)} 등록</small></span>${d.id === me.deviceId ? '<em>지금 이 기기</em>' : `<button data-do="disconnect" data-id="${d.id}">연결 끊기</button>`}</li>`).join('')}</ul>
-    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}</section>`;
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
 }
 
 // ── src/web/render.js ──
@@ -1744,6 +1747,8 @@ function call(action, payload) {
   return job;
 }
 
+const isSaving = () => pending > 0;
+
 // 결과를 기다릴 필요가 없는 부탁
 const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
 
@@ -1784,14 +1789,15 @@ function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-// doing은 서버 답이 올 때까지 떠 있는 안내다.
+// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내다.
 async function run(work, done, doing) {
   if ($('#problem')) $('#problem').textContent = '';
   try {
     const job = work();
     if (doing) toast(doing, false, true);
     const result = await job;
-    if (done) toast(done);
+    const text = typeof done === 'function' ? done() : done;
+    if (text) toast(text);
     return result ?? true;
   } catch (error) {
     const message = error.message || '연결을 확인해 주세요.';
@@ -1842,10 +1848,17 @@ async function changeNow(id, edit, action, payload) {
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
 
+const asking = new Map(); // 아직 보내는 중인 요청
+// 요청이 아직 살아 있는지. 보내는 중에 취소했으면 아니다.
+const isAsked = (id) => Boolean(findNow(id)?.change);
+
 async function askChangeNow(id, change, action, payload) {
   const by = app.data.me.role, first = !findNow(id).change;
-  const reply = await changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
-  if (first) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
+  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  asking.set(id, job);
+  let reply;
+  try { reply = await job; } finally { if (asking.get(id) === job) asking.delete(id); }
+  if (first && isAsked(id)) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
   return reply;
 }
 
@@ -1855,7 +1868,14 @@ function answerNow(id, accept) {
   return changeNow(id, edit, 'answerChange', { id, accept, seen: JSON.stringify(change) });
 }
 
-const cancelNow = (id) => changeNow(id, (s) => ({ ...s, change: null, saving: true }), 'cancelChange', { id });
+// 보내는 중인 요청도 취소할 수 있다. 저장은 누른 순서대로 가므로 요청 바로 뒤에 취소가 간다.
+async function cancelNow(id) {
+  const asked = asking.get(id)?.then(() => true, () => false);
+  try { return await changeNow(id, (s) => ({ ...s, change: null, sending: false }), 'cancelChange', { id }); } catch (error) {
+    if (asked && !(await asked) && error.message === '취소할 요청이 없습니다.') return; // 요청부터 저장되지 않았다
+    throw error;
+  }
+}
 
 // ── src/web/time-input.js ──
 // 시각을 숫자판으로 입력: 숫자를 다 누르면 콜론을 넣고 다음 칸으로 넘어간다
@@ -1987,10 +2007,10 @@ const ACTIONS = {
   deleteShift: async (d) => {
     if (!(await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기'))) return;
     closeSheet();
-    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
+    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
-  cancelChange: (d) => run(() => cancelNow(d.id), '요청을 취소했습니다.', '취소하는 중입니다.'),
+  cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }),
   openPay: (d) => openPayDetail(d.id),
   sendOne: (d) => sendTo([d.id], `${esc(memberOf(d.id).name)} 님에게 급여명세서를 보낼까요?`),
   sendAll: () => {
@@ -2068,7 +2088,7 @@ const FORMS = {
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
     const saved = await run(() => (id ? askChangeNow(id, { kind: 'edit', ...shift }, 'requestEdit', { ...shift, id }) : addShiftNow({ ...shift, memberId: v.memberId })),
-      id ? '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
+      id ? () => isAsked(id) && '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
     if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
   },
   adjustment: async (v, form) => {

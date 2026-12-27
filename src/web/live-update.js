@@ -3,6 +3,7 @@
 // 그래서 만지지 않는 화면은 뜸하게 묻고, 오래 두면 멈췄다가 다시 만질 때 바로 묻는다.
 import { app } from './state.js';
 import { checkForNews } from './client.js';
+import { openNewVersion } from './new-version.js';
 
 const SECOND = 1000;
 
@@ -25,6 +26,7 @@ export function startLiveUpdate() {
     asking = true;
     try { if (app.session?.token) await checkForNews(); failed = false; } catch { failed = true; }
     asking = false;
+    openNewVersion();
     plan();
   }
   document.addEventListener('pointerdown', () => {

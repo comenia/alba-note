@@ -41,6 +41,8 @@ export function call(action, payload) {
   return job;
 }
 
+export const isSaving = () => pending > 0;
+
 // 결과를 기다릴 필요가 없는 부탁
 export const tell = (action, payload) => { request(action, payload, true).catch(() => {}); };
 
@@ -81,14 +83,15 @@ export function showMonth() {
 }
 
 // 저장 → 화면 맞추기 → 안내. 오류는 화면 아래에 보여 준다.
-// doing은 서버 답이 올 때까지 떠 있는 안내다.
+// done은 문구나, 문구를 고르는 함수다. doing은 서버 답이 올 때까지 떠 있는 안내다.
 export async function run(work, done, doing) {
   if ($('#problem')) $('#problem').textContent = '';
   try {
     const job = work();
     if (doing) toast(doing, false, true);
     const result = await job;
-    if (done) toast(done);
+    const text = typeof done === 'function' ? done() : done;
+    if (text) toast(text);
     return result ?? true;
   } catch (error) {
     const message = error.message || '연결을 확인해 주세요.';

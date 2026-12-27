@@ -7,7 +7,7 @@ import { ratesFor } from '../../core/pay-rates.js';
 import { DEDUCTION_TYPES } from '../../core/deductions.js';
 import { todayText } from '../state.js';
 import { installButton } from '../install.js';
-import { openSheet, field, select, val } from '../ui.js';
+import { openSheet, field, select, val, versionNote } from '../ui.js';
 
 const personRow = (m) => `<li><button class="shift" data-do="openMember" data-id="${m.id}"><i class="dot c${memberColor(m.id)}"></i>
     <span><strong>${esc(m.name)}</strong><small>${hiredOnOf(m)} 입사</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wagePeriod(m.wages, todayText(), app.data.settings.rates).wage)}</b><em>${m.status === 'invited' ? '초대 보냄' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
@@ -53,5 +53,5 @@ export function openMemberForm(id) {
 export function myInfoView() {
   return `<section class="page"><h2>내 정보</h2><form data-form="profile">${personFields(app.data.me)}<button class="primary big">저장</button></form>
     <p class="note">폰을 바꾸면 새 폰에서 앱을 열고 "폰을 바꿨어요"를 누르세요. 위 이메일로 번호가 갑니다.</p>
-    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}</section>`;
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
 }

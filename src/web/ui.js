@@ -49,4 +49,7 @@ export function field(id, label, attrs, hint = '') {
 export function select(id, label, options, value, hint = '') {
   return `<label for="${id}">${label}<select id="${id}" name="${id}">${options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
 }
+// 이 폰에서 돌고 있는 앱 버전. 체험판에는 없다.
+export const appVersion = () => $('meta[name="app-version"]')?.content || '';
+export const versionNote = () => (appVersion() ? `<p class="note">앱 버전 ${appVersion().slice(0, 4)}</p>` : '');
 export const val = (v) => `value="${esc(v)}"`;

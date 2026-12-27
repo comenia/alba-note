@@ -23,10 +23,17 @@ async function changeNow(id, edit, action, payload) {
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
 
+const asking = new Map(); // 아직 보내는 중인 요청
+// 요청이 아직 살아 있는지. 보내는 중에 취소했으면 아니다.
+export const isAsked = (id) => Boolean(findNow(id)?.change);
+
 export async function askChangeNow(id, change, action, payload) {
   const by = app.data.me.role, first = !findNow(id).change;
-  const reply = await changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
-  if (first) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
+  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  asking.set(id, job);
+  let reply;
+  try { reply = await job; } finally { if (asking.get(id) === job) asking.delete(id); }
+  if (first && isAsked(id)) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
   return reply;
 }
 
@@ -36,4 +43,11 @@ export function answerNow(id, accept) {
   return changeNow(id, edit, 'answerChange', { id, accept, seen: JSON.stringify(change) });
 }
 
-export const cancelNow = (id) => changeNow(id, (s) => ({ ...s, change: null, saving: true }), 'cancelChange', { id });
+// 보내는 중인 요청도 취소할 수 있다. 저장은 누른 순서대로 가므로 요청 바로 뒤에 취소가 간다.
+export async function cancelNow(id) {
+  const asked = asking.get(id)?.then(() => true, () => false);
+  try { return await changeNow(id, (s) => ({ ...s, change: null, sending: false }), 'cancelChange', { id }); } catch (error) {
+    if (asked && !(await asked) && error.message === '취소할 요청이 없습니다.') return; // 요청부터 저장되지 않았다
+    throw error;
+  }
+}

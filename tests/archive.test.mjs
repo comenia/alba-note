@@ -4,7 +4,7 @@ import { createMemoryStore } from '../src/server/memory-store.js';
 import { scopeStore } from '../src/server/store-scope.js';
 import { archiveOldRows } from '../src/server/archive.js';
 import { loadMonth } from '../src/server/load.js';
-import { addShift, requestEdit, requestDelete, answerChange } from '../src/server/shifts.js';
+import { addShift, editShift, deleteShift, answerChange } from '../src/server/shifts.js';
 import { sendPayslips } from '../src/server/settlement.js';
 import { addMonths } from '../src/core/time.js';
 
@@ -40,25 +40,35 @@ test('3년 치를 옮겨도 모든 달이 그대로 보이고, 최근 달은 최
   assert.ok(w.reads.every((t) => !/_\d/.test(t)));
   w.reads.length = 0; w.see('2028-06');
   assert.deepEqual(w.reads.filter((t) => t.startsWith('shifts')), ['shifts', 'shifts_2028']);
-  assert.deepEqual(archiveOldRows(w.base), { shifts: 0, payslips: 0 });
+  assert.deepEqual(archiveOldRows(w.base), { shifts: 0, edits: 0, payslips: 0 });
 });
-test('지난 근무도 고치고 지울 수 있고, 승인을 기다리는 동안은 옮기지 않는다', () => {
-  const w = world();
+test('지난 근무도 고치고 지울 수 있고, 내역도 함께 옮겨 간다', () => {
+  const w = world(), months27 = () => loadMonth(w.ctx, w.boss, { month: '2027-01' });
   archiveOldRows(w.base);
   const edit = { id: '1-0-0', date: '2027-01-04', start: '10:00', end: '13:00', memo: '' };
-  requestEdit(w.ctx, w.worker, edit);
-  assert.equal(archiveOldRows(w.base).shifts, 0);
-  const waiting = loadMonth(w.ctx, w.boss, { month: '2029-12' }).requests;
-  assert.deepEqual(waiting.map((s) => s.id), ['1-0-0']);
-  answerChange(w.ctx, w.boss, { id: '1-0-0', accept: true, seen: JSON.stringify(waiting[0].change) });
-  assert.equal(archiveOldRows(w.base).shifts, 1);
-  const saved = loadMonth(w.ctx, w.boss, { month: '2027-01' }).shifts.filter((s) => s.id === '1-0-0');
-  assert.deepEqual(saved.map((s) => [s.date, s.start]), [['2027-01-04', '10:00']]);
-  requestDelete(w.ctx, w.worker, { id: '1-0-1' });
-  answerChange(w.ctx, w.boss, { id: '1-0-1', accept: true, seen: JSON.stringify({ kind: 'delete', by: 'worker' }) });
-  assert.ok(!loadMonth(w.ctx, w.boss, { month: '2027-01' }).shifts.some((s) => s.id === '1-0-1'));
+  editShift(w.ctx, w.worker, edit);
+  deleteShift(w.ctx, w.worker, { id: '1-0-1' });
+  const check = () => {
+    assert.deepEqual(months27().shifts.filter((s) => s.id === '1-0-0').map((s) => [s.date, s.start]), [['2027-01-04', '10:00']]);
+    assert.ok(!months27().shifts.some((s) => s.id === '1-0-1'));
+    assert.deepEqual(months27().edits.map((e) => [e.shiftId, e.before.start, e.after?.start ?? null]).sort(), [['1-0-0', '09:00', '10:00'], ['1-0-1', '09:00', null]]);
+  };
+  check();
+  assert.deepEqual(archiveOldRows(w.base), { shifts: 1, edits: 2, payslips: 0 });
+  check();
+  // 최근으로 옮기면 지난 내역도 따라온다
+  editShift(w.ctx, w.boss, { ...edit, date: '2029-12-14' });
+  assert.equal(loadMonth(w.ctx, w.boss, { month: '2029-12' }).edits.length, 2);
   assert.throws(() => addShift(w.ctx, w.worker, { date: '2027-02-03', start: '11:00', end: '13:00' }), /이미 입력된/);
-  assert.throws(() => requestEdit(w.ctx, w.worker, { ...edit, id: '2-0-0' }), /찾을 수 없/);
+  assert.throws(() => editShift(w.ctx, w.worker, { ...edit, id: '2-0-0' }), /찾을 수 없/);
+});
+test('승인을 기다리던 요청이 남은 근무는 옮기지 않는다', () => {
+  const w = world();
+  w.raw.update('shifts', '1-0-0', { change: { kind: 'delete', by: 'worker' } });
+  archiveOldRows(w.base);
+  assert.deepEqual(loadMonth(w.ctx, w.boss, { month: '2029-12' }).requests.map((s) => s.id), ['1-0-0']);
+  answerChange(w.ctx, w.boss, { id: '1-0-0', accept: true, seen: JSON.stringify({ kind: 'delete', by: 'worker' }) });
+  assert.equal(loadMonth(w.ctx, w.boss, { month: '2027-01' }).edits.length, 1);
 });
 test('옮긴 내용이 원본과 다르면 원본을 지우지 않고, 다시 하면 이어서 옮긴다', () => {
   const w = world(), before = w.see('2027-03');

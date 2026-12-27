@@ -58,6 +58,8 @@ main{touch-action:pan-y;min-height:70dvh}
 .from-right :is(.grid,.page){animation:slideL .2s ease-out}.from-left :is(.grid,.page){animation:slideR .2s ease-out}@keyframes slideL{from{transform:translateX(40px);opacity:.3}}@keyframes slideR{from{transform:translateX(-40px);opacity:.3}}
 .requests{padding:16px;background:light-dark(#fff4dc,#3a2c10)}.request{padding-top:12px}.request+.request{border-top:1px solid light-dark(#ecd7a4,#5f4a1e);margin-top:12px}
 .request div:first-child>*{display:block}.request s{color:var(--mute)}.request .row button:not(.primary){background:var(--bg)}.request em{flex:1}
+.mark-edit,.edits-bar{display:flex;align-items:center;gap:10px}.mark-edit{padding:6px 0 10px 26px;border-bottom:1px solid var(--line)}.mark-edit em,.edits-bar span{flex:1;font-size:14px}.mark-edit button,.edits-bar button{font-size:14px;flex:none}li:has(.mark-edit) .shift{border:0;padding-bottom:0}.gone{opacity:.65}.gone small{text-decoration:line-through}
+.edits-bar{padding:8px 16px}.edits-bar.fresh{background:light-dark(#fff4dc,#3a2c10);font-weight:700}.edit-log li{padding:12px 0;border-bottom:1px solid var(--line)}.edit-log li>*{display:block}.edit-log s{color:var(--mute)}
 .weeks li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:6px 0;min-height:52px}.weeks span{flex:1}.weeks small{display:block}.weeks .check{margin:0}
 .page h2+form label:first-child{margin-top:8px}.page form+h2,.page ul+h2{margin-top:40px}
 .slip{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;color:#141b2b}.mail{margin-bottom:24px}.mail small{display:block;margin-bottom:8px}.mail .slip>p{padding:12px 16px}
@@ -154,6 +156,11 @@ function formatMinutes(min) {
   const h = Math.floor(min / 60), m = min % 60;
   if (!h) return `${m}분`;
   return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+// 저장된 시각(ISO)을 한국 시각으로: 12월 28일 (월) 06:15
+function formatMoment(iso) {
+  const korea = new Date(Date.parse(iso) + 9 * 3600000).toISOString();
+  return `${formatDay(korea.slice(0, 10))} ${korea.slice(11, 16)}`;
 }
 const formatShort = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`;
 const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g, ',')}원`;
@@ -459,6 +466,7 @@ const TABLES = {
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
   shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', memo: 'text', createdBy: 'text', change: 'json' },
+  edits: { id: 'text', storeId: 'text', shiftId: 'text', memberId: 'text', date: 'text', by: 'text', at: 'text', before: 'json', after: 'json' },
   weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
   adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
@@ -793,7 +801,7 @@ function saveProfile(ctx, me, p) {
 // 옮길 때는 연도별 표에 먼저 적고, 다시 읽어 확인한 뒤에만 원래 표에서 지운다.
 
 
-const DATE_OF = { shifts: (r) => r.date, payslips: (r) => `${r.month}-01` };
+const DATE_OF = { shifts: (r) => r.date, edits: (r) => r.date, payslips: (r) => `${r.month}-01` };
 const KOREA = 9 * 3600000;
 
 const thisMonth = (ctx) => new Date(ctx.now() + KOREA).toISOString().slice(0, 7);
@@ -820,7 +828,7 @@ function findAnywhere(ctx, table, id) {
   return { row: null, place: '' };
 }
 
-// 지난 기록을 고치려면 승인이 끝날 때까지 원래 표로 되돌려 둔다
+// 지난 기록을 고치려면 원래 표로 되돌린다. 다음 정리 때 다시 옮겨진다.
 function bringBack(ctx, table, id) {
   const { row, place } = findAnywhere(ctx, table, id);
   if (place === table) return;
@@ -851,8 +859,33 @@ function moveRows(store, from, to, rows) {
   store.removeMany(from, rows.map((r) => r.id));
 }
 
+// ── src/server/edits.js ──
+// 수정·삭제 내역: 누가 언제 무엇을 바꿨는지 남긴다. 근무와 다른 표에 두어 급여 계산에는 섞이지 않는다.
+
+
+const partsOf = ({ date, start, end, memo }) => ({ date, start, end, memo: memo || '' });
+
+// after가 null이면 삭제다. date는 근무가 지금 있는 날짜라, 달력에서 그 달과 함께 불러온다.
+function recordEdit(ctx, by, shift, after) {
+  if (after && after.date !== shift.date) moveEdits(ctx, shift.id, after.date);
+  ctx.store.insert('edits', {
+    id: ctx.newId(), shiftId: shift.id, memberId: shift.memberId, date: (after || shift).date, by,
+    at: new Date(ctx.now()).toISOString(), before: partsOf(shift), after: after && partsOf(after),
+  });
+}
+
+// 근무 날짜를 옮기면 전에 남긴 내역도 따라간다
+function moveEdits(ctx, shiftId, date) {
+  for (const place of ['edits', ...ctx.store.archives('edits')]) {
+    for (const row of ctx.store.all(place).filter((r) => r.shiftId === shiftId)) {
+      bringBack(ctx, 'edits', row.id);
+      ctx.store.update('edits', row.id, { date });
+    }
+  }
+}
+
 // ── src/server/shifts.js ──
-// 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
+// 근무 입력, 수정, 삭제. 바로 반영하고, 수정·삭제는 내역을 남겨 상대가 볼 수 있게 한다.
 
 
 
@@ -888,52 +921,39 @@ function addShift(ctx, me, p) {
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
 }
 
-// 요청 사실을 상대에게 메일로 알린다. 메일이 실패해도 요청은 남는다.
-function notifyOther(ctx, me, shift) {
-  const other = ctx.store.all('members').find((m) => (me.role === 'owner' ? m.id === shift.memberId : m.role === 'owner'));
-  if (!other || other.status !== 'active') return;
-  try {
-    ctx.mail({ to: other.email, subject: '근무 수정 승인 요청', html: `<p>${esc(me.name)} 님이 ${formatDay(shift.date)} 근무 수정을 요청했습니다. 앱에서 확인해 주세요.</p>` });
-  } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
-}
-
-function requestChange(ctx, me, shift, change, later) {
-  need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
+function applyEdit(ctx, by, shift, next) {
+  needNoOverlap(ctx, shift.memberId, next, shift.id);
   bringBack(ctx, 'shifts', shift.id);
-  ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
-  if (!shift.change && !later) notifyOther(ctx, me, shift);
+  recordEdit(ctx, by, shift, next);
+  ctx.store.update('shifts', shift.id, { ...next, change: null });
+}
+function applyDelete(ctx, by, shift) {
+  bringBack(ctx, 'shifts', shift.id);
+  recordEdit(ctx, by, shift, null);
+  ctx.store.remove('shifts', shift.id);
 }
 
-// 메일은 1초쯤 걸려서, 앱이 요청을 저장한 뒤에 따로 부탁한다
-function notifyChange(ctx, me, p) {
-  const shift = findShift(ctx, me, p.id);
-  if (shift.change?.by === me.role) notifyOther(ctx, me, shift);
-}
-
-function requestEdit(ctx, me, p) {
-  const shift = findShift(ctx, me, p.id);
-  const next = cleanShift(p);
+function editShift(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id), next = cleanShift(p);
   needNotFuture(ctx, next.date);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
-  needNoOverlap(ctx, shift.memberId, next, shift.id);
-  requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);
+  applyEdit(ctx, me.role, shift, next);
+}
+function deleteShift(ctx, me, p) {
+  applyDelete(ctx, me.role, findShift(ctx, me, p.id));
 }
 
-function requestDelete(ctx, me, p) {
-  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' }, p.notifyLater);
-}
-
+// 승인을 받던 때에 남은 요청을 마무리한다. 새 요청은 더 생기지 않는다.
 function answerChange(ctx, me, p) {
   const shift = findShift(ctx, me, p.id);
   need(shift.change, '이미 처리된 요청입니다.');
   need(shift.change.by !== me.role, '내가 요청한 수정은 상대가 승인해야 합니다.');
   // 화면에 보인 요청과 지금 요청이 같을 때만 처리한다
   need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
-  if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
-  if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
-  const { date, start, end, memo } = shift.change;
-  needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
-  ctx.store.update('shifts', shift.id, { date, start, end, memo, change: null });
+  const { kind, by, ...next } = shift.change;
+  if (!p.accept) ctx.store.update('shifts', shift.id, { change: null });
+  else if (kind === 'delete') applyDelete(ctx, by, shift);
+  else applyEdit(ctx, by, shift, next);
 }
 
 function cancelChange(ctx, me, p) {
@@ -1093,6 +1113,7 @@ function loadMonth(ctx, me, p) {
     members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
     devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
+    edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
     adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
@@ -1114,7 +1135,8 @@ function loadMonth(ctx, me, p) {
 
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange, saveProfile, disconnectDevice, makeMoveCode };
+// requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
@@ -1157,9 +1179,10 @@ function demoRows(today) {
   const dates = [...monthDates(addMonths(month, -1)), ...monthDates(month)].filter((d) => d <= today);
   const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date)) && (p.id !== 'w3' || date.startsWith(month))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, memo: '', createdBy: 'worker', change: null })));
   const last = (id) => shifts.filter((s) => s.memberId === id).pop();
-  const ask = (s, by, end) => { s.change = { kind: 'edit', date: s.date, start: s.start, end, memo: '마감 정리', by }; };
-  ask(last('w1'), 'worker', '14:40');
-  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts };
+  const shift = last('w1'), before = { date: shift.date, start: shift.start, end: shift.end, memo: '' }, after = { ...before, end: '14:40', memo: '마감 정리' };
+  Object.assign(shift, after);
+  const edits = [{ id: 'e1', shiftId: shift.id, memberId: 'w1', date: shift.date, by: 'worker', at: new Date().toISOString(), before, after }];
+  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts, edits };
 }
 
 // ── src/web/pending.js ──
@@ -1185,6 +1208,15 @@ function addPending(change) {
 }
 
 // 근무 하나를 바꾼다. edit이 null을 돌려주면 지운다. 승인 대기 목록도 함께 맞춘다.
+// 근무를 고치거나 지우고 내역에도 바로 보여 준다. next가 null이면 삭제다.
+const editWithLog = (id, next) => (data) => {
+  const shift = data.shifts.find((s) => s.id === id);
+  if (!shift) return data;
+  const at = new Date().toISOString(), entry = { id: `new-${id}-${at}`, shiftId: id, memberId: shift.memberId, date: (next || shift).date, by: data.me.role, at, before: shift, after: next };
+  const changed = changeShift(id, (s) => next && { ...s, ...next, change: null, saving: true })(data);
+  return { ...changed, edits: [...data.edits.map((e) => (e.shiftId === id ? { ...e, date: entry.date } : e)), entry] };
+};
+
 const changeShift = (id, edit) => (data) => {
   const shift = [...data.shifts, ...data.requests].find((s) => s.id === id);
   if (!shift) return data;
@@ -1213,12 +1245,13 @@ function mergeMonths(old, fresh, now) {
   if (!old) return { ...fresh, months: got, fetched };
   const keep = (table, monthOf) => {
     const ids = new Set(fresh[table].map((r) => r.id));
-    return [...old[table].filter((r) => !got.includes(monthOf(r)) && !ids.has(r.id)), ...fresh[table]];
+    return [...(old[table] || []).filter((r) => !got.includes(monthOf(r)) && !ids.has(r.id)), ...fresh[table]];
   };
   return {
     ...fresh, fetched,
     months: [...new Set([...old.months, ...got])],
     shifts: keep('shifts', (s) => s.date.slice(0, 7)),
+    edits: fresh.edits && keep('edits', (e) => e.date.slice(0, 7)),
     adjustments: keep('adjustments', (a) => a.month),
     payslips: keep('payslips', (p) => p.month),
   };
@@ -1411,8 +1444,57 @@ function welcomeView() {
   return `<div class="welcome"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>알바노트</h1><p id="problem" role="alert"></p>${PAGES[app.welcome]()}</div>`;
 }
 
+// ── src/web/views/edit-log.js ──
+// 수정·삭제 표시와 내역 창
+
+
+
+
+
+const SEEN = 'alba-note-seen'; // 내역을 마지막으로 본 시각
+const newestFirst = (a, b) => (a.at < b.at ? 1 : -1);
+const seenAt = () => { try { return localStorage.getItem(SEEN) || ''; } catch { return app.seenAt || ''; } };
+function markSeen() {
+  const last = [...app.data.edits].sort(newestFirst)[0]?.at || '';
+  if (last <= seenAt()) return;
+  app.seenAt = last;
+  try { localStorage.setItem(SEEN, last); } catch { /* 저장이 막힌 곳에서는 열려 있는 동안만 기억한다 */ }
+}
+
+const editsOf = (shiftId) => (app.data.edits || []).filter((e) => e.shiftId === shiftId).sort(newestFirst);
+const deletedIn = (dateStart) => (app.data.edits || []).filter((e) => !e.after && e.date.startsWith(dateStart));
+
+// 근무 한 줄 아래에 붙는 표시. 고친 적이 없으면 비어 있다.
+function editMark(shiftId) {
+  const last = editsOf(shiftId)[0];
+  return last ? `<div class="mark-edit"><em>${last.after ? '수정됨' : '삭제됨'}</em><button data-do="openShiftLog" data-id="${shiftId}">내역 보기</button></div>` : '';
+}
+
+// 달력 위의 버튼. 상대가 새로 고친 것이 있으면 눈에 띄게 한다.
+function monthLogButton() {
+  const list = (app.data.edits || []).filter((e) => e.date.startsWith(app.month));
+  if (!list.length) return '';
+  const fresh = list.filter((e) => e.by !== app.data.me.role && e.at > seenAt()).length;
+  return `<div class="edits-bar${fresh ? ' fresh' : ''}"><span>${fresh ? `새로 수정·삭제된 근무 ${fresh}건` : `수정·삭제 ${list.length}건`}</span><button data-do="openMonthLog">내역 보기</button></div>`;
+}
+
+const timeOf = (s) => `${formatDay(s.date)} ${s.start}~${s.end}${s.memo ? ` · ${esc(s.memo)}` : ''}`;
+function logItem(e) {
+  const worker = memberOf(e.memberId)?.name || '알바생', by = e.by === 'owner' ? '사장님' : worker;
+  return `<li><strong>${isOwner() ? `${esc(worker)} 근무 ` : '근무 '}${e.after ? '수정' : '삭제'}</strong><small>${formatMoment(e.at)}, ${esc(by)}</small>
+    <span><s>${timeOf(e.before)}</s></span>${e.after ? `<span>${timeOf(e.after)}</span>` : ''}</li>`;
+}
+const openLog = (title, list) => openSheet(title, `<ul class="edit-log">${list.map(logItem).join('')}</ul>`);
+
+const openShiftLog = (shiftId) => openLog('수정·삭제 내역', editsOf(shiftId));
+function openMonthLog() {
+  openLog(`${formatMonth(app.month)} 수정·삭제 내역`, app.data.edits.filter((e) => e.date.startsWith(app.month)).sort(newestFirst));
+  markSeen();
+}
+
 // ── src/web/views/calendar.js ──
 // 달력 화면: 한 달 근무, 승인 대기, 고른 날의 근무
+
 
 
 
@@ -1435,6 +1517,7 @@ function timeText(s) {
   return `${s.start}~${s.end}`;
 }
 
+// 승인을 받던 때의 요청이 남아 있을 때만 나온다
 function requestCard(shift) {
   const c = shift.change, byMe = c.by === app.data.me.role;
   const who = isOwner() ? `${memberOf(shift.memberId)?.name || ''} · ` : '';
@@ -1457,23 +1540,26 @@ function shiftRow(s, title, detail) {
   const note = s.saving ? '저장 중' : s.sending ? '요청을 보내는 중' : s.change ? '수정 승인 대기' : '';
   const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
   return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
-    <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button></li>`;
+    <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button>${editMark(s.id)}</li>`;
 }
+// 삭제된 근무도 자리에 남겨 보여 준다. 시간 합계에는 들어가지 않는다.
+const deletedRow = (e, title) => `<li><div class="shift gone"><i class="dot c${memberColor(e.memberId)}"></i><span><strong>${esc(title)}</strong><small>${timeText(e.before)}</small></span></div>${editMark(e.shiftId)}</li>`;
 // 내일부터는 입력할 수 없으므로 버튼 대신 안내를 보여 준다
 const newButton = (label) => ((app.day || `${app.month}-01`) > todayText() ? '<p class="note">오늘까지의 근무만 입력할 수 있습니다.</p>' : `<button class="primary big" data-do="newShift">${label}</button>`);
 
 // 사장님: 평소에는 알바생별 총 시간, 날짜를 누르면 그날 근무
 function ownerPanel(rows) {
-  if (app.day) return `<section class="panel"><h2>${formatDay(app.day)}</h2><ul>${shiftsOn(app.day).map((s) => shiftRow(s, memberOf(s.memberId)?.name, timeText(s))).join('') || '<li class="empty">기록된 근무가 없습니다.</li>'}</ul>
+  if (app.day) return `<section class="panel"><h2>${formatDay(app.day)}</h2><ul>${shiftsOn(app.day).map((s) => shiftRow(s, memberOf(s.memberId)?.name, timeText(s))).join('') + deletedIn(app.day).map((e) => deletedRow(e, memberOf(e.memberId)?.name || '')).join('') || '<li class="empty">기록된 근무가 없습니다.</li>'}</ul>
     <button class="big" data-do="closeDay">확인 완료</button>${newButton('근무 입력')}</section>`;
   return `<section class="panel"><h2>알바생별 총 근무시간</h2><ul>${rows.map(({ member, pay }) => `<li class="total"><i class="dot c${memberColor(member.id)}"></i><span><strong>${esc(member.name)}</strong><small>${pay.workDays}일 근무</small></span><b>${formatMinutes(pay.workMin)}</b></li>`).join('') || '<li class="empty">이 달에 일하는 알바생이 없습니다.</li>'}</ul>${newButton('근무 입력')}</section>`;
 }
 
 // 알바생: 입력 버튼 아래에 이 달 근무 내역을 최근 날짜부터
 function workerPanel() {
-  const list = visibleShifts().filter((s) => s.date.startsWith(app.month)).sort((a, b) => (a.date + a.start > b.date + b.start ? -1 : 1));
+  const rows = [...visibleShifts().filter((s) => s.date.startsWith(app.month)).map((s) => ({ at: s.date + s.start, html: shiftRow(s, formatDay(s.date), timeText(s)) })),
+    ...deletedIn(app.month).map((e) => ({ at: e.date + e.before.start, html: deletedRow(e, formatDay(e.date)) }))].sort((a, b) => (a.at > b.at ? -1 : 1));
   return `<section class="panel">${newButton(app.day ? `${formatDay(app.day)} 근무 입력` : '근무 입력')}<h2 class="after">근무 내역</h2>
-    <ul>${list.map((s) => shiftRow(s, formatDay(s.date), timeText(s))).join('') || '<li class="empty">이 달에 기록된 근무가 없습니다.</li>'}</ul></section>`;
+    <ul>${rows.map((r) => r.html).join('') || '<li class="empty">이 달에 기록된 근무가 없습니다.</li>'}</ul></section>`;
 }
 
 function calendarView() {
@@ -1481,7 +1567,7 @@ function calendarView() {
   const minutes = rows.reduce((t, r) => t + r.pay.workMin, 0), net = rows.reduce((t, r) => t + r.pay.net, 0);
   const wait = '<strong>불러오는 중</strong>';
   return `<div class="summary"><div><small>총 근무</small>${ready ? `<strong>${formatMinutes(minutes)}</strong>` : wait}</div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small>${ready ? `<strong>${formatWon(net)}</strong>` : wait}</div></div>
-    <div class="cols"><div>${requestsBlock()}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="cols"><div>${requestsBlock()}${ready ? monthLogButton() : ''}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
     <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${!ready ? '' : isOwner() ? ownerPanel(rows) : workerPanel()}</div>`;
 }
 
@@ -1759,9 +1845,6 @@ function call(action, payload) {
 
 const isSaving = () => pending > 0;
 
-// 결과를 기다릴 필요가 없는 부탁
-const tell = (action, payload) => { request(action, payload).catch(() => {}); };
-
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);
@@ -1908,24 +1991,28 @@ async function addShiftNow(shift) {
   } finally { drop(); if (app.data) render(); }
 }
 
-async function changeNow(id, edit, action, payload) {
-  const drop = addPending(changeShift(id, edit));
+async function saveOver(change, action, payload) {
+  const drop = addPending(change);
   render();
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
+
+const changeNow = (id, edit, action, payload) => saveOver(changeShift(id, edit), action, payload);
+
+// 서버가 승인 없이 바로 반영하는 새 버전인지. 예전 서버면 상대에게 요청하는 방식으로 보여 준다.
+const isDirect = () => Boolean(app.data.edits);
+const editNow = (id, next) => (isDirect() ? saveOver(editWithLog(id, next), 'requestEdit', { ...next, id }) : askChangeNow(id, { kind: 'edit', ...next }, 'requestEdit', { ...next, id }));
+const deleteNow = (id) => (isDirect() ? saveOver(editWithLog(id, null), 'requestDelete', { id }) : askChangeNow(id, { kind: 'delete' }, 'requestDelete', { id }));
 
 const asking = new Map(); // 아직 보내는 중인 요청
 // 요청이 아직 살아 있는지. 보내는 중에 취소했으면 아니다.
 const isAsked = (id) => Boolean(findNow(id)?.change);
 
 async function askChangeNow(id, change, action, payload) {
-  const by = app.data.me.role, first = !findNow(id).change;
-  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  const by = app.data.me.role;
+  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
   asking.set(id, job);
-  let reply;
-  try { reply = await job; } finally { if (asking.get(id) === job) asking.delete(id); }
-  if (first && isAsked(id)) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
-  return reply;
+  try { return await job; } finally { if (asking.get(id) === job) asking.delete(id); }
 }
 
 function answerNow(id, accept) {
@@ -1980,6 +2067,7 @@ function onTimeLeft(input) {
 
 
 
+
 // 이 알바생이 최근 쓴 시간대 3개
 function recentTimes(memberId) {
   const seen = new Map();
@@ -2004,20 +2092,21 @@ function openShiftForm(shift, draft) {
   const memberId = shift?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
   const s = draft || shift || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
-  const locked = shift?.change && shift.change.by !== app.data.me.role;
+  const locked = !isDirect() && shift?.change && shift.change.by !== app.data.me.role;
   openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required max="${todayText()}" ${val(s.date)}`)}
     <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
     ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
     <p id="shift-sum" class="sum" aria-live="polite"></p>
-    ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? '수정 승인 요청' : '저장'}</button>
-    ${shift ? `<p class="note">${isOwner() ? '알바생' : '사장님'}이 승인하면 바뀝니다.</p><button type="button" class="plain danger" data-do="deleteShift" data-id="${shift.id}">삭제 요청</button>` : ''}`}</form>`);
+    ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? (isDirect() ? '수정 저장' : '수정 승인 요청') : '저장'}</button>
+    ${shift ? `<p class="note">${isDirect() ? '바로 바뀌고, 상대에게 수정됨으로 표시됩니다.' : `${isOwner() ? '알바생' : '사장님'}이 승인하면 바뀝니다.`}</p><button type="button" class="plain danger" data-do="deleteShift" data-id="${shift.id}">${isDirect() ? '삭제' : '삭제 요청'}</button>` : ''}`}</form>`);
   updateShiftHint();
 }
 
 // ── src/web/actions.js ──
 // 버튼을 눌렀을 때 하는 일
+
 
 
 
@@ -2072,10 +2161,14 @@ const ACTIONS = {
   editShift: (d) => openShiftForm(findShiftById(d.id)),
   useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); updateShiftHint(); },
   deleteShift: async (d) => {
-    if (!(await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기'))) return;
+    const direct = isDirect();
+    if (!(await askConfirm(direct ? '이 근무를 삭제할까요? 상대에게 삭제됨으로 표시됩니다.' : '이 근무를 삭제하도록 상대에게 요청할까요?', direct ? '삭제하기' : '요청하기'))) return;
     closeSheet();
-    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
+    if (direct) await run(() => deleteNow(d.id), '삭제했습니다.', '삭제하는 중입니다.');
+    else await run(() => deleteNow(d.id), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
+  openShiftLog: (d) => openShiftLog(d.id),
+  openMonthLog: () => { openMonthLog(); render(); },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
   cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }, '', ''),
   openPay: (d) => openPayDetail(d.id),
@@ -2155,8 +2248,9 @@ const FORMS = {
     const old = id && [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
-    const saved = await run(() => (id ? askChangeNow(id, { kind: 'edit', ...shift }, 'requestEdit', { ...shift, id }) : addShiftNow({ ...shift, memberId: v.memberId })),
-      id ? () => isAsked(id) && '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
+    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId }), '저장했습니다.', '저장하는 중입니다.')
+      : isDirect() ? await run(() => editNow(id, shift), '수정했습니다.', '저장하는 중입니다.')
+        : await run(() => editNow(id, shift), () => isAsked(id) && '상대에게 승인을 요청했습니다.', '요청을 보내는 중입니다.');
     if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
   },
   adjustment: async (v, form) => {

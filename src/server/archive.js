@@ -2,7 +2,7 @@
 // 옮길 때는 연도별 표에 먼저 적고, 다시 읽어 확인한 뒤에만 원래 표에서 지운다.
 import { addMonths, monthRange } from '../core/time.js';
 
-const DATE_OF = { shifts: (r) => r.date, payslips: (r) => `${r.month}-01` };
+const DATE_OF = { shifts: (r) => r.date, edits: (r) => r.date, payslips: (r) => `${r.month}-01` };
 const KOREA = 9 * 3600000;
 
 const thisMonth = (ctx) => new Date(ctx.now() + KOREA).toISOString().slice(0, 7);
@@ -29,7 +29,7 @@ export function findAnywhere(ctx, table, id) {
   return { row: null, place: '' };
 }
 
-// 지난 기록을 고치려면 승인이 끝날 때까지 원래 표로 되돌려 둔다
+// 지난 기록을 고치려면 원래 표로 되돌린다. 다음 정리 때 다시 옮겨진다.
 export function bringBack(ctx, table, id) {
   const { row, place } = findAnywhere(ctx, table, id);
   if (place === table) return;

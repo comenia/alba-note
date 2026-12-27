@@ -5,6 +5,7 @@ export const TABLES = {
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
   shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', memo: 'text', createdBy: 'text', change: 'json' },
+  edits: { id: 'text', storeId: 'text', shiftId: 'text', memberId: 'text', date: 'text', by: 'text', at: 'text', before: 'json', after: 'json' },
   weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
   adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },

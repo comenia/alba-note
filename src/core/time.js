@@ -63,6 +63,11 @@ export function formatMinutes(min) {
   if (!h) return `${m}분`;
   return m ? `${h}시간 ${m}분` : `${h}시간`;
 }
+// 저장된 시각(ISO)을 한국 시각으로: 12월 28일 (월) 06:15
+export function formatMoment(iso) {
+  const korea = new Date(Date.parse(iso) + 9 * 3600000).toISOString();
+  return `${formatDay(korea.slice(0, 10))} ${korea.slice(11, 16)}`;
+}
 export const formatShort = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`;
 export const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g, ',')}원`;
 export const formatMonth = (month) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`;

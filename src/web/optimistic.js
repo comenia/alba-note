@@ -1,8 +1,8 @@
 // 답을 기다리지 않고 화면을 먼저 바꾸는 근무 저장
 import { app } from './state.js';
-import { save, tell } from './client.js';
+import { save } from './client.js';
 import { render } from './render.js';
-import { addPending, changeShift } from './pending.js';
+import { addPending, changeShift, editWithLog } from './pending.js';
 
 const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
 
@@ -17,24 +17,28 @@ export async function addShiftNow(shift) {
   } finally { drop(); if (app.data) render(); }
 }
 
-async function changeNow(id, edit, action, payload) {
-  const drop = addPending(changeShift(id, edit));
+async function saveOver(change, action, payload) {
+  const drop = addPending(change);
   render();
   try { return await save(action, payload, drop); } finally { drop(); if (app.data) render(); }
 }
+
+const changeNow = (id, edit, action, payload) => saveOver(changeShift(id, edit), action, payload);
+
+// 서버가 승인 없이 바로 반영하는 새 버전인지. 예전 서버면 상대에게 요청하는 방식으로 보여 준다.
+export const isDirect = () => Boolean(app.data.edits);
+export const editNow = (id, next) => (isDirect() ? saveOver(editWithLog(id, next), 'requestEdit', { ...next, id }) : askChangeNow(id, { kind: 'edit', ...next }, 'requestEdit', { ...next, id }));
+export const deleteNow = (id) => (isDirect() ? saveOver(editWithLog(id, null), 'requestDelete', { id }) : askChangeNow(id, { kind: 'delete' }, 'requestDelete', { id }));
 
 const asking = new Map(); // 아직 보내는 중인 요청
 // 요청이 아직 살아 있는지. 보내는 중에 취소했으면 아니다.
 export const isAsked = (id) => Boolean(findNow(id)?.change);
 
 export async function askChangeNow(id, change, action, payload) {
-  const by = app.data.me.role, first = !findNow(id).change;
-  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, { ...payload, notifyLater: true });
+  const by = app.data.me.role;
+  const job = changeNow(id, (s) => ({ ...s, change: { ...change, by }, sending: true }), action, payload);
   asking.set(id, job);
-  let reply;
-  try { reply = await job; } finally { if (asking.get(id) === job) asking.delete(id); }
-  if (first && isAsked(id)) tell('notifyChange', { id }); // 상대에게 가는 메일은 기다리지 않는다
-  return reply;
+  try { return await job; } finally { if (asking.get(id) === job) asking.delete(id); }
 }
 
 export function answerNow(id, accept) {

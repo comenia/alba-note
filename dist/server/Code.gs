@@ -6,6 +6,7 @@ const TABLES = {
   devices: { id: 'text', storeId: 'text', memberId: 'text', tokenHash: 'text', label: 'text', createdAt: 'text' },
   codes: { id: 'text', storeId: 'text', memberId: 'text', codeHash: 'text', kind: 'text', expiresAt: 'text', createdAt: 'text', tries: 'number' },
   shifts: { id: 'text', storeId: 'text', memberId: 'text', date: 'text', start: 'text', end: 'text', memo: 'text', createdBy: 'text', change: 'json' },
+  edits: { id: 'text', storeId: 'text', shiftId: 'text', memberId: 'text', date: 'text', by: 'text', at: 'text', before: 'json', after: 'json' },
   weeks: { id: 'text', storeId: 'text', memberId: 'text', weekStart: 'text' },
   adjustments: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', label: 'text', amount: 'number' },
   payslips: { id: 'text', storeId: 'text', memberId: 'text', month: 'text', sentAt: 'text', net: 'number', slip: 'json' },
@@ -270,6 +271,11 @@ function formatMinutes(min) {
   const h = Math.floor(min / 60), m = min % 60;
   if (!h) return `${m}분`;
   return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+// 저장된 시각(ISO)을 한국 시각으로: 12월 28일 (월) 06:15
+function formatMoment(iso) {
+  const korea = new Date(Date.parse(iso) + 9 * 3600000).toISOString();
+  return `${formatDay(korea.slice(0, 10))} ${korea.slice(11, 16)}`;
 }
 const formatShort = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`;
 const formatWon = (won) => `${String(Math.round(won)).replace(/\B(?=(\d{3})+$)/g, ',')}원`;
@@ -705,7 +711,7 @@ function saveProfile(ctx, me, p) {
 // 옮길 때는 연도별 표에 먼저 적고, 다시 읽어 확인한 뒤에만 원래 표에서 지운다.
 
 
-const DATE_OF = { shifts: (r) => r.date, payslips: (r) => `${r.month}-01` };
+const DATE_OF = { shifts: (r) => r.date, edits: (r) => r.date, payslips: (r) => `${r.month}-01` };
 const KOREA = 9 * 3600000;
 
 const thisMonth = (ctx) => new Date(ctx.now() + KOREA).toISOString().slice(0, 7);
@@ -732,7 +738,7 @@ function findAnywhere(ctx, table, id) {
   return { row: null, place: '' };
 }
 
-// 지난 기록을 고치려면 승인이 끝날 때까지 원래 표로 되돌려 둔다
+// 지난 기록을 고치려면 원래 표로 되돌린다. 다음 정리 때 다시 옮겨진다.
 function bringBack(ctx, table, id) {
   const { row, place } = findAnywhere(ctx, table, id);
   if (place === table) return;
@@ -763,8 +769,33 @@ function moveRows(store, from, to, rows) {
   store.removeMany(from, rows.map((r) => r.id));
 }
 
+// ── src/server/edits.js ──
+// 수정·삭제 내역: 누가 언제 무엇을 바꿨는지 남긴다. 근무와 다른 표에 두어 급여 계산에는 섞이지 않는다.
+
+
+const partsOf = ({ date, start, end, memo }) => ({ date, start, end, memo: memo || '' });
+
+// after가 null이면 삭제다. date는 근무가 지금 있는 날짜라, 달력에서 그 달과 함께 불러온다.
+function recordEdit(ctx, by, shift, after) {
+  if (after && after.date !== shift.date) moveEdits(ctx, shift.id, after.date);
+  ctx.store.insert('edits', {
+    id: ctx.newId(), shiftId: shift.id, memberId: shift.memberId, date: (after || shift).date, by,
+    at: new Date(ctx.now()).toISOString(), before: partsOf(shift), after: after && partsOf(after),
+  });
+}
+
+// 근무 날짜를 옮기면 전에 남긴 내역도 따라간다
+function moveEdits(ctx, shiftId, date) {
+  for (const place of ['edits', ...ctx.store.archives('edits')]) {
+    for (const row of ctx.store.all(place).filter((r) => r.shiftId === shiftId)) {
+      bringBack(ctx, 'edits', row.id);
+      ctx.store.update('edits', row.id, { date });
+    }
+  }
+}
+
 // ── src/server/shifts.js ──
-// 근무 입력과 수정 승인. 새 입력은 바로 반영하고, 수정·삭제는 상대가 승인해야 반영된다.
+// 근무 입력, 수정, 삭제. 바로 반영하고, 수정·삭제는 내역을 남겨 상대가 볼 수 있게 한다.
 
 
 
@@ -800,52 +831,39 @@ function addShift(ctx, me, p) {
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
 }
 
-// 요청 사실을 상대에게 메일로 알린다. 메일이 실패해도 요청은 남는다.
-function notifyOther(ctx, me, shift) {
-  const other = ctx.store.all('members').find((m) => (me.role === 'owner' ? m.id === shift.memberId : m.role === 'owner'));
-  if (!other || other.status !== 'active') return;
-  try {
-    ctx.mail({ to: other.email, subject: '근무 수정 승인 요청', html: `<p>${esc(me.name)} 님이 ${formatDay(shift.date)} 근무 수정을 요청했습니다. 앱에서 확인해 주세요.</p>` });
-  } catch (error) { /* 앱 화면의 승인 대기 표시로 알 수 있다 */ }
-}
-
-function requestChange(ctx, me, shift, change, later) {
-  need(!shift.change || shift.change.by === me.role, '상대가 먼저 요청한 수정이 있습니다. 그것부터 확인해 주세요.');
+function applyEdit(ctx, by, shift, next) {
+  needNoOverlap(ctx, shift.memberId, next, shift.id);
   bringBack(ctx, 'shifts', shift.id);
-  ctx.store.update('shifts', shift.id, { change: { ...change, by: me.role } });
-  if (!shift.change && !later) notifyOther(ctx, me, shift);
+  recordEdit(ctx, by, shift, next);
+  ctx.store.update('shifts', shift.id, { ...next, change: null });
+}
+function applyDelete(ctx, by, shift) {
+  bringBack(ctx, 'shifts', shift.id);
+  recordEdit(ctx, by, shift, null);
+  ctx.store.remove('shifts', shift.id);
 }
 
-// 메일은 1초쯤 걸려서, 앱이 요청을 저장한 뒤에 따로 부탁한다
-function notifyChange(ctx, me, p) {
-  const shift = findShift(ctx, me, p.id);
-  if (shift.change?.by === me.role) notifyOther(ctx, me, shift);
-}
-
-function requestEdit(ctx, me, p) {
-  const shift = findShift(ctx, me, p.id);
-  const next = cleanShift(p);
+function editShift(ctx, me, p) {
+  const shift = findShift(ctx, me, p.id), next = cleanShift(p);
   needNotFuture(ctx, next.date);
   need(Object.keys(next).some((k) => next[k] !== shift[k]), '바뀐 내용이 없습니다.');
-  needNoOverlap(ctx, shift.memberId, next, shift.id);
-  requestChange(ctx, me, shift, { kind: 'edit', ...next }, p.notifyLater);
+  applyEdit(ctx, me.role, shift, next);
+}
+function deleteShift(ctx, me, p) {
+  applyDelete(ctx, me.role, findShift(ctx, me, p.id));
 }
 
-function requestDelete(ctx, me, p) {
-  requestChange(ctx, me, findShift(ctx, me, p.id), { kind: 'delete' }, p.notifyLater);
-}
-
+// 승인을 받던 때에 남은 요청을 마무리한다. 새 요청은 더 생기지 않는다.
 function answerChange(ctx, me, p) {
   const shift = findShift(ctx, me, p.id);
   need(shift.change, '이미 처리된 요청입니다.');
   need(shift.change.by !== me.role, '내가 요청한 수정은 상대가 승인해야 합니다.');
   // 화면에 보인 요청과 지금 요청이 같을 때만 처리한다
   need(JSON.stringify(shift.change) === p.seen, '요청 내용이 바뀌었습니다. 다시 확인해 주세요.');
-  if (!p.accept) return ctx.store.update('shifts', shift.id, { change: null });
-  if (shift.change.kind === 'delete') return ctx.store.remove('shifts', shift.id);
-  const { date, start, end, memo } = shift.change;
-  needNoOverlap(ctx, shift.memberId, { date, start, end }, shift.id);
-  ctx.store.update('shifts', shift.id, { date, start, end, memo, change: null });
+  const { kind, by, ...next } = shift.change;
+  if (!p.accept) ctx.store.update('shifts', shift.id, { change: null });
+  else if (kind === 'delete') applyDelete(ctx, by, shift);
+  else applyEdit(ctx, by, shift, next);
 }
 
 function cancelChange(ctx, me, p) {
@@ -1125,6 +1143,7 @@ function loadMonth(ctx, me, p) {
     members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
     devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
+    edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
     adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
@@ -1146,7 +1165,8 @@ function loadMonth(ctx, me, p) {
 
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange, saveProfile, disconnectDevice, makeMoveCode };
+// requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
@@ -1225,7 +1245,7 @@ function doPost(e) {
   let request;
   try { request = JSON.parse(e.postData.contents); } catch (error) { return reply({ ok: false, error: '요청을 읽지 못했습니다.' }); }
   // 시트를 고치지 않는 요청
-  if (request && ['loadMonth', 'notifyChange'].includes(request.action)) return reply(handleRequest(appsScriptContext(), request));
+  if (request && request.action === 'loadMonth') return reply(handleRequest(appsScriptContext(), request));
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return reply({ ok: false, error: '지금 사용이 많습니다. 다시 시도해 주세요.' });
   const ctx = appsScriptContext();

@@ -48,6 +48,8 @@ main{touch-action:pan-y;min-height:70dvh}
 .from-right :is(.grid,.page){animation:slideL .2s ease-out}.from-left :is(.grid,.page){animation:slideR .2s ease-out}@keyframes slideL{from{transform:translateX(40px);opacity:.3}}@keyframes slideR{from{transform:translateX(-40px);opacity:.3}}
 .requests{padding:16px;background:light-dark(#fff4dc,#3a2c10)}.request{padding-top:12px}.request+.request{border-top:1px solid light-dark(#ecd7a4,#5f4a1e);margin-top:12px}
 .request div:first-child>*{display:block}.request s{color:var(--mute)}.request .row button:not(.primary){background:var(--bg)}.request em{flex:1}
+.mark-edit,.edits-bar{display:flex;align-items:center;gap:10px}.mark-edit{padding:6px 0 10px 26px;border-bottom:1px solid var(--line)}.mark-edit em,.edits-bar span{flex:1;font-size:14px}.mark-edit button,.edits-bar button{font-size:14px;flex:none}li:has(.mark-edit) .shift{border:0;padding-bottom:0}.gone{opacity:.65}.gone small{text-decoration:line-through}
+.edits-bar{padding:8px 16px}.edits-bar.fresh{background:light-dark(#fff4dc,#3a2c10);font-weight:700}.edit-log li{padding:12px 0;border-bottom:1px solid var(--line)}.edit-log li>*{display:block}.edit-log s{color:var(--mute)}
 .weeks li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:6px 0;min-height:52px}.weeks span{flex:1}.weeks small{display:block}.weeks .check{margin:0}
 .page h2+form label:first-child{margin-top:8px}.page form+h2,.page ul+h2{margin-top:40px}
 .slip{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;color:#141b2b}.mail{margin-bottom:24px}.mail small{display:block;margin-bottom:8px}.mail .slip>p{padding:12px 16px}

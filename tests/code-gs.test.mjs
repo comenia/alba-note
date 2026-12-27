@@ -76,11 +76,9 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   post('addShift', { date: '2026-12-09', start: '09:00', end: '10:00', memo: '메모😀' }, worker.token);
   const [first, second] = post('loadMonth', { month: '2026-12' }, token).shifts;
   assert.equal(second.memo, '메모😀');
-  const sent = mails.length;
-  post('requestEdit', { id: first.id, date: first.date, start: '09:00', end: '10:01', memo: '고침', notifyLater: true }, token);
-  assert.equal(mails.length, sent);
-  post('notifyChange', { id: first.id }, token); assert.equal(mails.at(-1).to, 'm@m.com');
-  post('cancelChange', { id: first.id }, token);
+  post('requestEdit', { id: first.id, date: first.date, start: '09:00', end: '10:01', memo: '고침' }, token);
+  assert.equal(post('loadMonth', { month: '2026-12' }, worker.token).edits[0].after.memo, '고침');
+  post('requestEdit', { id: first.id, date: first.date, start: first.start, end: first.end, memo: first.memo }, token);
   // 다시 볼 때는 시트를 읽지 않고, 시트를 손으로 고치면 다시 읽는다
   ask('loadMonth', { month: '2026-12' }, token); reads.length = 0;
   ask('loadMonth', { month: '2026-12' }, token); assert.deepEqual(reads, []);

@@ -8,8 +8,9 @@ import { $, askConfirm, closeSheet, openSheet, toast } from './ui.js';
 import { plainUrl } from './links.js';
 import { install } from './install.js';
 import { openTab } from './back-key.js';
-import { answerNow, askChangeNow, cancelNow, isAsked } from './optimistic.js';
+import { answerNow, cancelNow, deleteNow, isAsked, isDirect } from './optimistic.js';
 import { openShiftForm, updateShiftHint } from './views/shift-form.js';
+import { openMonthLog, openShiftLog } from './views/edit-log.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteForm, openInviteResult, openMemberForm } from './views/people.js';
 
@@ -53,10 +54,14 @@ export const ACTIONS = {
   editShift: (d) => openShiftForm(findShiftById(d.id)),
   useTime: (d) => { $('#start').value = d.start; $('#end').value = d.end; $('#start').setCustomValidity(''); $('#end').setCustomValidity(''); updateShiftHint(); },
   deleteShift: async (d) => {
-    if (!(await askConfirm('이 근무를 삭제하도록 상대에게 요청할까요?', '요청하기'))) return;
+    const direct = isDirect();
+    if (!(await askConfirm(direct ? '이 근무를 삭제할까요? 상대에게 삭제됨으로 표시됩니다.' : '이 근무를 삭제하도록 상대에게 요청할까요?', direct ? '삭제하기' : '요청하기'))) return;
     closeSheet();
-    await run(() => askChangeNow(d.id, { kind: 'delete' }, 'requestDelete', { id: d.id }), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
+    if (direct) await run(() => deleteNow(d.id), '삭제했습니다.', '삭제하는 중입니다.');
+    else await run(() => deleteNow(d.id), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
+  openShiftLog: (d) => openShiftLog(d.id),
+  openMonthLog: () => { openMonthLog(); render(); },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
   cancelChange: (d) => run(() => { toast('요청을 취소했습니다.'); return cancelNow(d.id); }, '', ''),
   openPay: (d) => openPayDetail(d.id),

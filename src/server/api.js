@@ -2,7 +2,7 @@
 import { UserError, need } from './validate.js';
 import { joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, disconnectDevice, memberByToken, makeMoveCode, redeemMoveCode } from './devices.js';
 import { inviteMember, reinviteMember, saveMember, leaveMember, saveProfile } from './members.js';
-import { addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange } from './shifts.js';
+import { addShift, editShift, deleteShift, answerChange, cancelChange } from './shifts.js';
 import { setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips } from './settlement.js';
 import { signUpStore } from './stores.js';
 import { scopeStore } from './store-scope.js';
@@ -11,7 +11,8 @@ import { isMonth } from '../core/time.js';
 import { loadMonth } from './load.js';
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit, requestDelete, answerChange, cancelChange, notifyChange, saveProfile, disconnectDevice, makeMoveCode };
+// requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);

@@ -14,7 +14,8 @@ export function demoRows(today) {
   const dates = [...monthDates(addMonths(month, -1)), ...monthDates(month)].filter((d) => d <= today);
   const shifts = dates.flatMap((date) => PEOPLE.filter((p) => p.days.includes(dayOfWeek(date)) && (p.id !== 'w3' || date.startsWith(month))).map((p) => ({ id: `${p.id}-${date}`, memberId: p.id, date, start: p.start, end: p.end, memo: '', createdBy: 'worker', change: null })));
   const last = (id) => shifts.filter((s) => s.memberId === id).pop();
-  const ask = (s, by, end) => { s.change = { kind: 'edit', date: s.date, start: s.start, end, memo: '마감 정리', by }; };
-  ask(last('w1'), 'worker', '14:40');
-  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts };
+  const shift = last('w1'), before = { date: shift.date, start: shift.start, end: shift.end, memo: '' }, after = { ...before, end: '14:40', memo: '마감 정리' };
+  Object.assign(shift, after);
+  const edits = [{ id: 'e1', shiftId: shift.id, memberId: 'w1', date: shift.date, by: 'worker', at: new Date().toISOString(), before, after }];
+  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts, edits };
 }

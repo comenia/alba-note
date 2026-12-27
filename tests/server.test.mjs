@@ -62,34 +62,38 @@ test('번호는 5번 틀리면 막히고, 없는 이메일도 티 내지 않는�
   w.ok('requestDeviceCode', { email: 'nobody@a.com' });
   assert.equal(w.mails.length, count);
 });
-test('양쪽 입력은 바로 반영, 수정은 상대 승인', () => {
-  const w = world(), a = w.hire('민지', 'minji@a.com');
+test('양쪽 모두 바로 고치고 지우며, 내역이 상대에게도 보인다', () => {
+  const w = world(), a = w.hire('민지', 'minji@a.com'), b = w.hire('서준', 'sj@a.com');
   w.ok('addShift', work, a.token);
   w.ok('addShift', { ...work, date: '2026-12-09', memberId: a.id }, w.owner);
-  const get = () => w.ok('loadMonth', { month: '2026-12' }, w.owner).shifts;
-  const [mine, bosses] = get();
+  const get = (token = w.owner) => w.ok('loadMonth', { month: '2026-12' }, token), count = w.mails.length;
+  const [mine, bosses] = get().shifts;
   w.ok('requestEdit', { ...work, id: mine.id, end: '15:00' }, a.token);
-  assert.equal(w.mails.at(-1).to, 'boss@naver.com');
-  assert.equal(get()[0].end, '14:07');
-  const seen = JSON.stringify(get()[0].change);
-  w.fails(/상대가 승인/, 'answerChange', { id: mine.id, accept: true, seen }, a.token);
-  w.fails(/먼저 요청/, 'requestEdit', { ...work, id: mine.id, end: '16:00' }, w.owner);
-  w.fails(/바뀌었/, 'answerChange', { id: mine.id, accept: true, seen: '{}' }, w.owner);
-  w.ok('answerChange', { id: mine.id, accept: true, seen }, w.owner);
-  assert.equal(get()[0].end, '15:00'); assert.equal(get()[0].change, null);
-  w.ok('requestDelete', { id: bosses.id }, w.owner);
-  assert.equal(get().length, 2);
-  w.ok('answerChange', { id: bosses.id, accept: true, seen: JSON.stringify(get()[1].change) }, a.token);
-  assert.equal(get().length, 1);
+  w.ok('requestEdit', { ...work, id: mine.id, end: '15:00', date: '2026-11-30' }, w.owner);
+  w.fails(/바뀐 내용/, 'requestEdit', { ...work, id: mine.id, end: '15:00', date: '2026-11-30' }, w.owner);
+  w.ok('requestDelete', { id: bosses.id }, a.token);
+  const { shifts, edits, requests } = get();
+  assert.deepEqual(shifts.map((s) => [s.date, s.end, s.change]), [['2026-11-30', '15:00', null]]);
+  assert.deepEqual(edits.map((e) => [e.by, e.date, e.before.end, e.after?.end ?? null]), [['worker', '2026-11-30', '14:07', '15:00'], ['owner', '2026-11-30', '15:00', '15:00'], ['worker', '2026-12-09', '14:07', null]]);
+  assert.deepEqual(get(a.token).edits, edits); assert.equal(get(b.token).edits.length, 0);
+  assert.equal(requests.length, 0); assert.equal(w.mails.length, count);
+  w.fails(/찾을 수/, 'requestEdit', { ...work, id: bosses.id }, w.owner);
 });
-test('거절하면 원래 값 그대로', () => {
+test('전에 남은 승인 요청은 승인하거나 거절해 마무리하고, 바로 고치면 사라진다', () => {
   const w = world(), a = w.hire('민지', 'minji@a.com');
-  w.ok('addShift', work, a.token);
-  const id = w.ok('loadMonth', { month: '2026-12' }, a.token).shifts[0].id;
-  w.ok('requestEdit', { ...work, id, end: '18:00' }, w.owner);
-  const s = w.ok('loadMonth', { month: '2026-12' }, a.token).requests[0];
-  w.ok('answerChange', { id, accept: false, seen: JSON.stringify(s.change) }, a.token);
-  assert.equal(w.ok('loadMonth', { month: '2026-12' }, a.token).shifts[0].end, '14:07');
+  for (const date of ['2026-12-07', '2026-12-08', '2026-12-09']) w.ok('addShift', { ...work, date }, a.token);
+  const get = () => w.ok('loadMonth', { month: '2026-12' }, w.owner), [x, y, z] = get().shifts;
+  const change = (s) => ({ kind: 'edit', date: s.date, start: '09:00', end: '18:00', memo: '', by: 'worker' });
+  for (const s of [x, y, z]) w.ctx.store.update('shifts', s.id, { change: change(s) });
+  assert.equal(get().requests.length, 3);
+  w.fails(/상대가 승인/, 'answerChange', { id: x.id, accept: true, seen: JSON.stringify(change(x)) }, a.token);
+  w.fails(/바뀌었/, 'answerChange', { id: x.id, accept: true, seen: '{}' }, w.owner);
+  w.ok('answerChange', { id: x.id, accept: true, seen: JSON.stringify(change(x)) }, w.owner);
+  w.ok('answerChange', { id: y.id, accept: false, seen: JSON.stringify(change(y)) }, w.owner);
+  w.ok('requestEdit', { ...work, date: z.date, id: z.id, end: '16:00' }, w.owner);
+  assert.deepEqual(get().shifts.map((s) => s.end), ['18:00', '14:07', '16:00']);
+  assert.deepEqual(get().edits.map((e) => e.by), ['worker', 'owner']);
+  assert.equal(get().requests.length, 0);
 });
 test('알바생은 남의 자료와 사장 기능에 닿지 못한다', () => {
   const w = world(), a = w.hire('민지', 'minji@a.com'), b = w.hire('서준', 'sj@a.com');

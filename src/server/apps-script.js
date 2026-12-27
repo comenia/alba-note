@@ -50,7 +50,7 @@ function doPost(e) {
   let request;
   try { request = JSON.parse(e.postData.contents); } catch (error) { return reply({ ok: false, error: '요청을 읽지 못했습니다.' }); }
   // 시트를 고치지 않는 요청
-  if (request && ['loadMonth', 'notifyChange'].includes(request.action)) return reply(handleRequest(appsScriptContext(), request));
+  if (request && request.action === 'loadMonth') return reply(handleRequest(appsScriptContext(), request));
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return reply({ ok: false, error: '지금 사용이 많습니다. 다시 시도해 주세요.' });
   const ctx = appsScriptContext();

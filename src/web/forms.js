@@ -5,7 +5,7 @@ import { refresh, run, save } from './client.js';
 import { render } from './render.js';
 import { closeSheet, toast } from './ui.js';
 import { cleanCode, deviceLabel } from './links.js';
-import { addShiftNow, askChangeNow, isAsked } from './optimistic.js';
+import { addShiftNow, editNow, isAsked, isDirect } from './optimistic.js';
 import { openShiftForm } from './views/shift-form.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteResult } from './views/people.js';
@@ -46,8 +46,9 @@ export const FORMS = {
     const old = id && [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
-    const saved = await run(() => (id ? askChangeNow(id, { kind: 'edit', ...shift }, 'requestEdit', { ...shift, id }) : addShiftNow({ ...shift, memberId: v.memberId })),
-      id ? () => isAsked(id) && '상대에게 승인을 요청했습니다.' : '저장했습니다.', id ? '요청을 보내는 중입니다.' : '저장하는 중입니다.');
+    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId }), '저장했습니다.', '저장하는 중입니다.')
+      : isDirect() ? await run(() => editNow(id, shift), '수정했습니다.', '저장하는 중입니다.')
+        : await run(() => editNow(id, shift), () => isAsked(id) && '상대에게 승인을 요청했습니다.', '요청을 보내는 중입니다.');
     if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
   },
   adjustment: async (v, form) => {

@@ -14,12 +14,13 @@ export function mergeMonths(old, fresh, now) {
   if (!old) return { ...fresh, months: got, fetched };
   const keep = (table, monthOf) => {
     const ids = new Set(fresh[table].map((r) => r.id));
-    return [...old[table].filter((r) => !got.includes(monthOf(r)) && !ids.has(r.id)), ...fresh[table]];
+    return [...(old[table] || []).filter((r) => !got.includes(monthOf(r)) && !ids.has(r.id)), ...fresh[table]];
   };
   return {
     ...fresh, fetched,
     months: [...new Set([...old.months, ...got])],
     shifts: keep('shifts', (s) => s.date.slice(0, 7)),
+    edits: fresh.edits && keep('edits', (e) => e.date.slice(0, 7)),
     adjustments: keep('adjustments', (a) => a.month),
     payslips: keep('payslips', (p) => p.month),
   };

@@ -20,6 +20,15 @@ export function addPending(change) {
 }
 
 // 근무 하나를 바꾼다. edit이 null을 돌려주면 지운다. 승인 대기 목록도 함께 맞춘다.
+// 근무를 고치거나 지우고 내역에도 바로 보여 준다. next가 null이면 삭제다.
+export const editWithLog = (id, next) => (data) => {
+  const shift = data.shifts.find((s) => s.id === id);
+  if (!shift) return data;
+  const at = new Date().toISOString(), entry = { id: `new-${id}-${at}`, shiftId: id, memberId: shift.memberId, date: (next || shift).date, by: data.me.role, at, before: shift, after: next };
+  const changed = changeShift(id, (s) => next && { ...s, ...next, change: null, saving: true })(data);
+  return { ...changed, edits: [...data.edits.map((e) => (e.shiftId === id ? { ...e, date: entry.date } : e)), entry] };
+};
+
 export const changeShift = (id, edit) => (data) => {
   const shift = [...data.shifts, ...data.requests].find((s) => s.id === id);
   if (!shift) return data;

@@ -40,9 +40,6 @@ export function call(action, payload) {
 
 export const isSaving = () => pending > 0;
 
-// 결과를 기다릴 필요가 없는 부탁
-export const tell = (action, payload) => { request(action, payload).catch(() => {}); };
-
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {
   const at = writes, busy = pending, session = app.session, months = monthsAround(center);

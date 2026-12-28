@@ -13,6 +13,12 @@ export function openSheet(title, body) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
+// 창을 먼저 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
+export async function saveBehind(save) {
+  const sheet = $('#sheet'), form = $('form', sheet);
+  closeSheet();
+  if (!(await save()) && form?.isConnected && !sheet.open) { sheet.showModal(); sheet.append($('#toast')); }
+}
 export function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
 
 export function askConfirm(message, yes = '확인') {

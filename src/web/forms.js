@@ -1,9 +1,9 @@
 // 입력 창을 보냈을 때 하는 일
 import { readTime } from '../core/time.js';
-import { app, todayText } from './state.js';
-import { refresh, run, save } from './client.js';
+import { app, isOnPos, todayText } from './state.js';
+import { call, refresh, run, save } from './client.js';
 import { render } from './render.js';
-import { closeSheet, toast } from './ui.js';
+import { closeSheet, saveBehind, toast } from './ui.js';
 import { cleanCode, deviceLabel } from './links.js';
 import { addShiftNow, editNow, isAsked, isDirect } from './optimistic.js';
 import { openShiftForm } from './views/shift-form.js';
@@ -59,12 +59,14 @@ export const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
-  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  addPosWorker: (v) => saveBehind(() => run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.', '등록하는 중입니다.')),
   ownerPin: async (v) => {
     if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
-    if (await run(() => save('setOwnerPin', { pin: v.pin, old: v.old }), '점주 비밀번호를 정했습니다.')) closeSheet();
+    // 포스에서는 바꾸면 화면이 잠기므로 바로 출퇴근 화면으로 나간다
+    if (isOnPos()) { if (await run(() => call('setOwnerPin', { pin: v.pin, old: v.old }), '바꿨습니다. 새 비밀번호로 다시 열어 주세요.')) { closeSheet(); setTimeout(() => app.lock(), 1200); } return; }
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
   },
-  member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
+  member: (v, form) => saveBehind(() => run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.', '저장하는 중입니다.')),
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
   settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', ...(form.elements.posOn ? { posOn: v.posOn === 'on' } : {}),

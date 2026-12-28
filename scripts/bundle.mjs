@@ -20,5 +20,7 @@ export function bundle(entry) {
     parts.push(`// ── ${relative(process.cwd(), file)} ──\n${code}`);
   };
   visit(resolve(entry));
-  return parts.join('\n\n') + '\n';
+  const whole = parts.join('\n\n') + '\n';
+  new Function(whole); // 합친 뒤에도 문법이 맞는지 본다. "const A, B"처럼 위에서 못 찾은 겹친 이름도 여기서 걸린다.
+  return whole;
 }

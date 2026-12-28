@@ -34,5 +34,5 @@ export function resetOwnerPin(ctx, p) {
   const owner = takeDeviceCode(ctx, [storeOwner(ctx)], p.code);
   need(owner, WRONG);
   savePin(ctx, owner.id, p.pin);
-  return startOwnerPos(ctx, owner);
+  return startOwnerPos(ctx, storeOwner(ctx)); // 새 비밀번호로 서명한다
 }

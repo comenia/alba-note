@@ -543,6 +543,12 @@ function openSheet(title, body) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
+// 창을 먼저 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
+async function saveBehind(save) {
+  const sheet = $('#sheet'), form = $('form', sheet);
+  closeSheet();
+  if (!(await save()) && form?.isConnected && !sheet.open) { sheet.showModal(); sheet.append($('#toast')); }
+}
 function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
 
 function askConfirm(message, yes = '확인') {
@@ -1245,6 +1251,13 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
+// 다른 요청의 답에 함께 받은 자료로 화면을 바로 연다
+function startWith(data) {
+  keepData(data);
+  render();
+  loadAhead();
+}
+
 async function request(action, payload) {
   const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
   if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
@@ -1253,6 +1266,7 @@ async function request(action, payload) {
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
+let writeProblem = '';
 function call(action, payload) {
   writes += 1; pending += 1;
   const session = app.session;
@@ -1263,11 +1277,17 @@ function call(action, payload) {
       return { data: reply.data, fresh: Boolean(reply.fresh) };
     } finally { pending -= 1; }
   });
-  lastWrite = job.catch(() => {});
+  lastWrite = job.catch((error) => { writeProblem = error.message; });
   return job;
 }
 
 const isSaving = () => pending > 0;
+// 하던 저장이 모두 끝날 때까지 기다리고, 못한 것이 있으면 이유를 준다
+async function finishSaving() {
+  writeProblem = '';
+  for (let last; last !== lastWrite;) { last = lastWrite; await last; }
+  return writeProblem;
+}
 
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {
@@ -1708,12 +1728,14 @@ const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
-  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  addPosWorker: (v) => saveBehind(() => run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.', '등록하는 중입니다.')),
   ownerPin: async (v) => {
     if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
-    if (await run(() => save('setOwnerPin', { pin: v.pin, old: v.old }), '점주 비밀번호를 정했습니다.')) closeSheet();
+    // 포스에서는 바꾸면 화면이 잠기므로 바로 출퇴근 화면으로 나간다
+    if (isOnPos()) { if (await run(() => call('setOwnerPin', { pin: v.pin, old: v.old }), '바꿨습니다. 새 비밀번호로 다시 열어 주세요.')) { closeSheet(); setTimeout(() => app.lock(), 1200); } return; }
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
   },
-  member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
+  member: (v, form) => saveBehind(() => run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.', '저장하는 중입니다.')),
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
   settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', ...(form.elements.posOn ? { posOn: v.posOn === 'on' } : {}),
@@ -1825,6 +1847,37 @@ function startLiveUpdate() {
   plan();
 }
 
+// ── src/pos/owner-frame.js ──
+// 점주 화면을 포스 화면 위에 연다. 페이지를 옮기지 않으므로 전체 화면이 풀리지 않고, 나올 때 기다리지 않는다.
+const OWNER_LEFT = 'alba-note-owner-left', OWNER_DONE = 'alba-note-owner-done';
+
+// onLeave(): 점주 화면이 가려졌다, onDone(이유): 뒤에서 하던 저장까지 끝났다. 이유가 있으면 저장하지 못한 것이다.
+function openOwnerFrame(token, data, { onLeave, onDone }) {
+  sessionStorage.setItem('alba-note-owner', token);
+  try { if (data) sessionStorage.setItem('alba-note-owner-data', JSON.stringify(data)); } catch { /* 넘기지 못하면 점주 화면이 다시 받는다 */ }
+  const frame = document.createElement('iframe');
+  frame.src = 'owner.html';
+  frame.className = 'owner-frame';
+  frame.title = '점주 전용';
+  frame.allow = 'clipboard-write';
+  document.body.append(frame);
+  frame.focus();
+  const listen = (e) => {
+    if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+    if (e.data?.type === OWNER_LEFT) { frame.hidden = true; onLeave(); }
+    if (e.data?.type === OWNER_DONE) { removeEventListener('message', listen); frame.remove(); onDone(e.data.problem); }
+  };
+  addEventListener('message', listen);
+}
+
+// 점주 화면 쪽에서 닫는다. finish: 하던 저장이 끝나면 못한 이유(없으면 빈 글)를 준다. 따로 열린 화면이면 출퇴근 화면으로 간다.
+async function leaveOwnerFrame(finish) {
+  const inside = parent !== window;
+  if (inside) parent.postMessage({ type: OWNER_LEFT }, location.origin);
+  const problem = await finish();
+  if (inside) parent.postMessage({ type: OWNER_DONE, problem }, location.origin); else location.replace('pos.html');
+}
+
 // ── src/web/start-owner.js ──
 // 포스의 "점주 전용" 화면 시작: 사장님 화면을 보여 주고, 2분 동안 만지지 않으면 잠근다. 자료는 포스에 남기지 않는다.
 
@@ -1836,17 +1889,21 @@ function startLiveUpdate() {
 
 
 
-const PASS = 'alba-note-owner', IDLE = 2 * 60000;
+
+const PASS = 'alba-note-owner', PASS_DATA = 'alba-note-owner-data', IDLE = 2 * 60000;
 
 function startOwner() {
   // 열쇠는 읽자마자 지운다. 새로 고치거나 뒤로 갔다 와도 비밀번호를 다시 넣어야 한다.
   const token = sessionStorage.getItem(PASS);
+  const data = sessionStorage.getItem(PASS_DATA);
   sessionStorage.removeItem(PASS);
-  const leave = () => location.replace('pos.html');
+  sessionStorage.removeItem(PASS_DATA);
+  let left = false;
+  const leave = () => { if (!left) { left = true; leaveOwnerFrame(finishSaving); } };
   addEventListener('pageshow', (e) => { if (e.persisted) leave(); });
   if (!token) return leave();
   let touched = Date.now();
-  app.lock = () => { $('#app').innerHTML = ''; sendToServer({ action: 'lockOwner', payload: {}, token }).catch(() => {}); setTimeout(leave, 300); };
+  app.lock = () => { $('#app').innerHTML = ''; leave(); };
   app.session = { token };
   app.saveSession = (session) => { if (!session.token) leave(); };
   app.send = sendToServer;
@@ -1855,8 +1912,8 @@ function startOwner() {
   setInterval(() => { if (Date.now() - touched > IDLE) app.lock(); }, 5000);
   listen();
   listenBackKey();
-  render();
-  run(refresh, '', '');
+  if (data) startWith(JSON.parse(data));
+  else { render(); run(refresh, '', ''); }
   startLiveUpdate();
 }
 startOwner();

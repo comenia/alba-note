@@ -24,10 +24,10 @@ export function addPosDevice(ctx, storeId) {
 }
 
 // 연결이 끊겼으면 null
-export function storeByPosToken(ctx, token) {
+export function posByToken(ctx, token) {
   const tokenHash = token && ctx.hash(String(token));
   const device = token && ctx.store.all('devices').find((d) => d.kind === 'pos' && d.tokenHash === tokenHash);
   if (!device) return null;
   need(isOn(ctx, device.storeId), OFF);
-  return device.storeId;
+  return device;
 }

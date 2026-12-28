@@ -464,7 +464,6 @@ function deductionsFor(type, pay, month, overrides) {
 
 
 
-
 function readSettings(ctx) {
   const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
   return { ...settings, rates: settings.rates || {} };
@@ -485,7 +484,6 @@ function cleanRates(input) {
 function saveSettings(ctx, me, p) {
   // 포스에서 포스 출퇴근을 끄면 다시 켤 화면이 없으므로 폰에서만 바꾼다
   const posOn = me.viaPos ? undefined : p.posOn;
-  if (posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),
@@ -630,16 +628,32 @@ const KIND = 'pos-owner', LIFE = 3600000;
 const PHONE_ONLY = ['makeMoveCode', 'saveProfile'];
 
 const storeOwner = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
+// 전에 시트에 적던 점주 화면 열쇠. 이제 쓰지 않는다.
 const isOwnerPos = (device) => device.kind === KIND;
-const isExpired = (ctx, device) => isOwnerPos(device) && Date.parse(device.createdAt) + LIFE < ctx.now();
 const canUse = (me, action) => !me.viaPos || !PHONE_ONLY.includes(action);
 const hasOwnerPin = (ctx) => Boolean(storeOwner(ctx)?.pinHash);
 
-// 폰에서는 바로 정하고, 포스에서는 지금 비밀번호를 먼저 확인한다
+// 시트에 적지 않고 서버만 아는 값으로 서명한다. 시트에 적으면 여는 데 2초쯤 더 걸린다.
+// 비밀번호를 바꾸거나 포스를 끊으면 서명이나 포스가 맞지 않아 저절로 못 쓰게 된다.
+const signOwnerPos = (ctx, owner, posId, until) => ctx.hash([ctx.secret(), KIND, owner.id, posId, until, owner.pinHash].join(':'));
+function startOwnerPos(ctx, owner) {
+  const until = ctx.now() + LIFE;
+  return { token: [KIND, owner.id, ctx.posId, until, signOwnerPos(ctx, owner, ctx.posId, until)].join('.') };
+}
+const isOwnerPosToken = (token) => String(token).startsWith(`${KIND}.`);
+function ownerByPosToken(ctx, token) {
+  const [, id, posId, until, sign] = String(token).split('.');
+  const owner = ctx.store.all('members').find((m) => m.id === id && m.role === 'owner' && m.status === 'active');
+  if (!owner?.pinHash || !(Number(until) > ctx.now()) || sign !== signOwnerPos(ctx, owner, posId, until)) return null;
+  const pos = ctx.store.all('devices').some((d) => d.id === posId && d.kind === 'pos' && d.storeId === owner.storeId);
+  const isOn = ctx.store.all('stores').some((s) => s.id === owner.storeId && s.posOn);
+  return pos && isOn ? { ...owner, deviceId: posId, viaPos: true } : null;
+}
+
+// 폰에서는 바로 정하고, 포스에서는 지금 비밀번호를 먼저 확인한다. 열려 있던 점주 화면은 모두 잠긴다.
 function setOwnerPin(ctx, me, p) {
   need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
   if (me.viaPos) verifyPin(ctx, me, p.old, '점주 전용에서 "비밀번호를 잊었어요"를 누르세요.');
-  closeOwnerPos(ctx, me.deviceId);
   savePin(ctx, me.id, p.pin);
 }
 
@@ -650,21 +664,8 @@ function openOwner(ctx, p) {
   verifyPin(ctx, owner, p.pin, '"비밀번호를 잊었어요"를 누르세요.');
   return startOwnerPos(ctx, owner);
 }
-
-function startOwnerPos(ctx, owner) {
-  closeOwnerPos(ctx);
-  const token = ctx.newId() + ctx.newId();
-  ctx.store.insert('devices', { id: ctx.newId(), memberId: owner.id, kind: KIND, label: '포스 점주 화면', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
-  return { token };
-}
-
-// 매장의 점주 화면을 모두 잠근다. exceptId는 지금 쓰고 있는 화면이다.
-function closeOwnerPos(ctx, exceptId) {
-  for (const d of ctx.store.all('devices')) if (isOwnerPos(d) && d.id !== exceptId) ctx.store.remove('devices', d.id);
-}
-function lockOwner(ctx, me) {
-  if (me.viaPos) ctx.store.remove('devices', me.deviceId);
-}
+// 예전 화면이 잠글 때 부른다. 열쇠를 시트에 두지 않으므로 할 일이 없다.
+const lockOwner = () => {};
 
 // ── src/server/devices.js ──
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
@@ -707,10 +708,11 @@ function registerDevice(ctx, member, label, alone = false) {
 
 function memberByToken(ctx, token) {
   if (!token) return null;
+  if (isOwnerPosToken(token)) return ownerByPosToken(ctx, token);
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isOwnerPos(d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: false } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -817,7 +819,6 @@ function disconnectDevice(ctx, me, p) {
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   need(!me.viaPos || device.memberId !== me.id, '사장님 폰은 포스에서 끊을 수 없습니다.');
   ctx.store.remove('devices', device.id);
-  if (device.kind === 'pos') closeOwnerPos(ctx);
 }
 
 // ── src/config.js ──
@@ -1352,12 +1353,12 @@ function addPosDevice(ctx, storeId) {
 }
 
 // 연결이 끊겼으면 null
-function storeByPosToken(ctx, token) {
+function posByToken(ctx, token) {
   const tokenHash = token && ctx.hash(String(token));
   const device = token && ctx.store.all('devices').find((d) => d.kind === 'pos' && d.tokenHash === tokenHash);
   if (!device) return null;
   need(isOn(ctx, device.storeId), OFF);
-  return device.storeId;
+  return device;
 }
 
 // ── src/server/pos-setup.js ──
@@ -1397,11 +1398,12 @@ function resetOwnerPin(ctx, p) {
   const owner = takeDeviceCode(ctx, [storeOwner(ctx)], p.code);
   need(owner, WRONG);
   savePin(ctx, owner.id, p.pin);
-  return startOwnerPos(ctx, owner);
+  return startOwnerPos(ctx, storeOwner(ctx)); // 새 비밀번호로 서명한다
 }
 
 // ── src/server/pos.js ──
 // 포스 출퇴근: 누른 시각을 서버 시계로 기록한다. 포스에는 이름과 오늘 출퇴근만 보낸다.
+
 
 
 
@@ -1452,7 +1454,13 @@ function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner, askOwnerCode, resetOwnerPin };
+// 점주 화면을 열 때 그 달 자료까지 한 번에 보내, 연 뒤에 다시 기다리지 않게 한다
+const withMonth = (open) => (ctx, p) => {
+  const { token } = open(ctx, p);
+  return { token, ...(p.month ? { data: loadMonth(ctx, ownerByPosToken(ctx, token), p) } : {}) };
+};
+
+const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner: withMonth(openOwner), askOwnerCode, resetOwnerPin: withMonth(resetOwnerPin) };
 
 // ── src/server/api.js ──
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
@@ -1482,9 +1490,9 @@ const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, n
 
 // 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
 function runPos(ctx, run, token, payload) {
-  const storeId = storeByPosToken(ctx, token);
-  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
-  const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
+  const pos = posByToken(ctx, token);
+  if (!pos) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
+  const own = { ...ctx, storeId: pos.storeId, posId: pos.id, store: scopeStore(ctx.store, pos.storeId) };
   const data = run(own, payload) ?? null;
   return { ok: true, data, fresh: loadPos(own) };
 }
@@ -1542,6 +1550,15 @@ function useSavedRates() {
   } catch (error) { console.error('받아 둔 요율을 읽지 못했습니다. ' + error); }
 }
 
+// 점주 화면 열쇠를 서명하는 값. 처음 쓸 때 만들고 밖으로 보내지 않는다.
+function serverSecret() {
+  const props = PropertiesService.getScriptProperties(), kept = props.getProperty('secret');
+  if (kept) return kept;
+  const made = Utilities.getUuid() + Utilities.getUuid();
+  props.setProperty('secret', made);
+  return made;
+}
+
 const tableCache = () => createTableCache(CacheService.getScriptCache(), Object.keys(TABLES), () => Utilities.getUuid());
 
 function appsScriptContext() {
@@ -1554,6 +1571,7 @@ function appsScriptContext() {
     newId: () => Utilities.getUuid().replace(/-/g, ''),
     randomInt: (max) => parseInt(hash(Utilities.getUuid() + Utilities.getUuid()).slice(0, 12), 16) % max,
     hash,
+    secret: serverSecret,
     log: (error) => console.error(error && error.stack ? error.stack : error),
     mail: ({ to, subject, html, replyTo, fromName }) => MailApp.sendEmail({ to, subject, htmlBody: html, ...(replyTo ? { replyTo } : {}), ...(fromName ? { name: fromName } : {}) }),
   };

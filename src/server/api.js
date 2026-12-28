@@ -11,7 +11,7 @@ import { isMonth } from '../core/time.js';
 import { loadMonth } from './load.js';
 import { removePunch } from './punches.js';
 import { clearPin } from './pin.js';
-import { connectPos, makePosCode, storeByPosToken } from './pos-devices.js';
+import { connectPos, makePosCode, posByToken } from './pos-devices.js';
 import { connectPosByEmail } from './pos-setup.js';
 import { canUse, lockOwner, setOwnerPin } from './owner-pos.js';
 import { loadPos, POS_ACTIONS } from './pos.js';
@@ -25,9 +25,9 @@ const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, n
 
 // 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
 function runPos(ctx, run, token, payload) {
-  const storeId = storeByPosToken(ctx, token);
-  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
-  const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
+  const pos = posByToken(ctx, token);
+  if (!pos) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
+  const own = { ...ctx, storeId: pos.storeId, posId: pos.id, store: scopeStore(ctx.store, pos.storeId) };
   const data = run(own, payload) ?? null;
   return { ok: true, data, fresh: loadPos(own) };
 }

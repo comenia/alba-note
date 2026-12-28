@@ -4,10 +4,11 @@ import { isMissingOut } from '../core/punch.js';
 import { need } from './validate.js';
 import { changePin, checkPin } from './pin.js';
 import { needNoOverlap } from './shifts.js';
-import { hasOwnerPin, openOwner } from './owner-pos.js';
+import { hasOwnerPin, openOwner, ownerByPosToken } from './owner-pos.js';
 import { askOwnerCode, resetOwnerPin } from './pos-setup.js';
 import { openPunch } from './punches.js';
 import { readSettings } from './settings.js';
+import { loadMonth } from './load.js';
 import { rowsBetween } from './archive.js';
 
 const MINUTE = 60000;
@@ -49,4 +50,10 @@ export function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-export const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner, askOwnerCode, resetOwnerPin };
+// 점주 화면을 열 때 그 달 자료까지 한 번에 보내, 연 뒤에 다시 기다리지 않게 한다
+const withMonth = (open) => (ctx, p) => {
+  const { token } = open(ctx, p);
+  return { token, ...(p.month ? { data: loadMonth(ctx, ownerByPosToken(ctx, token), p) } : {}) };
+};
+
+export const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner: withMonth(openOwner), askOwnerCode, resetOwnerPin: withMonth(resetOwnerPin) };

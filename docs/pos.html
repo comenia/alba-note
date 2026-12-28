@@ -5,8 +5,8 @@
 <title>알바노트 포스 출퇴근</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="app-version" content="138cde5c3691">
-<link rel="icon" href="icon-192.png">
+<meta name="app-version" content="31ad72ffba5a">
+<link rel="icon" href="icon-192.png"><link rel="manifest" href="pos.webmanifest"><meta name="theme-color" content="#24407a">
 <style>
 /* 포스 화면: 멀리서도 읽히게 크게, 오래된 크롬에서도 보이게 단순한 규칙만 쓴다 */
 #pos{min-height:100vh;box-sizing:border-box;padding:24px 32px 40px;background:#f6f7f9;color:#1c2333;color-scheme:light;font:18px/1.45 "Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
@@ -22,12 +22,12 @@
 #pos button{font:inherit;font-weight:700;border:0;border-radius:12px;min-height:56px;padding:8px 16px;background:#dfe6f4;color:#24407a;cursor:pointer;touch-action:manipulation}
 #pos button:active{transform:scale(.98)}#pos button:focus-visible,#pos input:focus-visible{outline:3px solid #6fa0ff;outline-offset:2px}
 #pos .cards .in,#pos .cards .out{width:100%;margin-top:auto;min-height:88px;font-size:24px}#pos .cards p:last-of-type{margin-bottom:12px}
-#pos .in{background:#1b746b;color:#fff}#pos .out{background:#1d5c9f;color:#fff}
+#pos .in{background:#1b746b;color:#fff}#pos .out{background:#c2410c;color:#fff}
 #pos .link{background:none;min-height:44px;margin:4px -8px 0 0;padding:8px;align-self:flex-end;font-size:15px;font-weight:500;color:#4c5464;text-decoration:underline}
 #pos .wrong{color:#b3261e;font-weight:600;min-height:26px}#pos .top-line{margin-bottom:12px}
 #pos .cover{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(12,22,45,.6);overflow:auto}
 #pos .pad{width:100%;max-width:400px;background:#fff;border-radius:20px;padding:24px;text-align:center}#pos .pad h2{font-size:26px;line-height:1.3}
-#pos .done h2{margin:32px 0;font-size:28px}#pos .done button{width:100%}
+#pos .notice{position:fixed;left:50%;top:32px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:20px 32px;border-radius:14px;background:#1c2333;color:#fff;font-size:26px;font-weight:700;pointer-events:none}#pos .cards .doing{color:#1d5c9f;font-weight:600}#pos .cards .wrong{color:#b3261e;font-size:17px}
 #pos .dots{display:flex;justify-content:center;gap:18px;margin:16px 0 8px}#pos .dots i{width:20px;height:20px;border-radius:50%;border:2px solid #24407a}#pos .dots .on{background:#24407a}
 #pos .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}#pos .keys button{min-height:68px;font-size:18px}#pos .keys [data-key]{font-size:28px}
 #pos .connect{max-width:460px;margin:4vh auto 0}#pos .connect p{margin:10px 0}#pos .connect label{display:block;margin:12px 0;font-weight:600}#pos .connect small{display:block;font-size:15px;font-weight:400;color:#4c5464}#pos .connect input{display:block;width:100%;height:56px;margin-top:4px;padding:0 14px;font:inherit;border:1px solid #8b95a8;border-radius:12px;background:#fff;color:#141b2b}#pos .connect .number{height:76px;margin:16px 0;text-align:center;font-size:36px;font-weight:700;letter-spacing:4px}
@@ -36,9 +36,16 @@
 @media(max-width:860px){#pos .cards{grid-template-columns:repeat(2,1fr)}#pos header{flex-wrap:wrap}#pos header div{flex:1 1 100%}#pos .clock{flex:1;text-align:left}}
 @media(max-width:560px){#pos{padding:16px}#pos .cards{grid-template-columns:1fr}}
 @media(max-height:640px){#pos .pad{padding:14px 20px}#pos .keys button{min-height:52px}#pos .dots{margin:8px 0 2px}}
+
+/* 설치 안내 줄과 점주 화면 */
+#bar:empty{display:none}#bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px;padding:8px 32px;background:#dfe6f4;color:#1c2333;font:16px/1.4 "Pretendard Variable",Pretendard,"Malgun Gothic","Noto Sans KR",sans-serif;word-break:keep-all}
+#bar p{margin:0}#bar button{font:inherit;font-weight:700;min-height:44px;padding:4px 16px;border:1px solid #c9d0dd;border-radius:10px;background:#fff;color:#24407a;cursor:pointer}
+.owner-frame{position:fixed;top:0;left:0;width:100%;height:100%;border:0;background:#fff}.owner-frame[hidden]{display:none}
 </style>
+<link rel="prefetch" href="owner.html">
 </head>
 <body style="margin:0">
+<div id="bar"></div>
 <div id="pos"></div>
 <script>
 {
@@ -197,14 +204,15 @@ function timeLines(w, today) {
   const done = w.done.map((s) => timeLine('', s.start, s.end)), open = w.open ? [timeLine(w.open.date < today ? `${formatDay(w.open.date)} ` : '', w.open.start, '-')] : [];
   return [...done, ...open].join('') || '<p>아직 안 찍음</p>';
 }
-function workerCard(w, today) {
+const DOING = { in: (b) => `출근 <b>${b.time}</b> 기록 중`, out: (b) => `퇴근 <b>${b.time}</b> 기록 중`, change: () => 'PIN 바꾸는 중' };
+function workerCard(w, today, busy, wrong) {
   const did = w.open ? 'out' : 'in';
-  return `<li><h2>${esc(w.name)}</h2>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}${timeLines(w, today)}
-    <button class="${did}" data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button><button class="link" data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button></li>`;
+  return `<li><h2>${esc(w.name)}</h2>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}${timeLines(w, today)}${busy ? `<p class="doing">${DOING[busy.mode](busy)}</p>` : wrong ? `<p class="wrong" role="alert">${esc(wrong)}</p>` : ''}
+    <button class="${did}" ${busy ? 'disabled' : ''} data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button><button class="link" ${busy ? 'disabled' : ''} data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button></li>`;
 }
 
 function padText(pad) {
-  if (pad.sending) return pad.mode === 'owner' ? '여는 중입니다.' : pad.mode === 'reset' ? '확인하는 중입니다.' : '기록하는 중입니다.';
+  if (pad.sending) return pad.mode === 'owner' ? '여는 중입니다.' : '확인하는 중입니다.';
   if (pad.step === 'mail') return `${esc(pad.sentTo)} 주소로 보낸 번호 6자리를 누르세요. 없으면 스팸함도 확인해 주세요.`;
   if (pad.mode === 'reset' && pad.step === 'new') return ASK.newOwner;
   return pad.mode === 'change' && pad.step === 'pin' ? '지금 쓰는 PIN을 누르세요' : ASK[pad.step];
@@ -215,21 +223,23 @@ const mailPad = (pad) => `<div class="pad" role="dialog" aria-label="${TITLES.re
 
 function padHtml(pad, worker) {
   if (pad.step === 'ask') return mailPad(pad);
-  if (pad.done) return `<div class="pad done" role="status"><h2>${esc(pad.done)}</h2><button data-pos="close">확인</button></div>`;
   const keys = [...'123456789'].map((n) => `<button data-pos="key" data-key="${n}">${n}</button>`).join('');
   return `<div class="pad" role="dialog" aria-label="${esc(worker.name)} ${TITLES[pad.mode]}"><h2>${esc(`${worker.name} ${TITLES[pad.mode]}`.trim())}</h2><p>${padText(pad)}</p>
     <div class="dots" aria-label="${pad.typed.length}자리 누름">${Array.from({ length: lengthOf(pad) }, (_, i) => `<i class="${i < pad.typed.length ? 'on' : ''}"></i>`).join('')}</div><p class="wrong" role="alert">${esc(pad.wrong)}</p>
     <div class="keys">${keys}<button data-pos="close">취소</button><button data-pos="key" data-key="0">0</button><button data-pos="erase">지우기</button></div>${pad.mode === 'owner' && pad.canReset ? '<button class="link" data-pos="forgot">비밀번호를 잊었어요</button>' : ''}</div>`;
 }
 
-function posScreen({ data, pad, problem, connecting, setup }) {
+// 카드 위에 뜨는 것: PIN 창과 잠깐 나오는 확인 문구
+const padLayer = ({ data, pad, notice }) => `${pad && data ? `<div class="cover">${padHtml(pad, data.workers.find((w) => w.id === pad.id) || { name: '' })}</div>` : ''}${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}`;
+
+function posScreen({ data, problem, connecting, setup, busy, failed, full }) {
+  const fullButton = full ? `<button data-pos="full">${full === 'on' ? '전체 화면 끝내기' : '전체 화면'}</button>` : '';
   if (connecting) return setupScreen(setup, problem);
   if (!data) return `<div class="connect"><h1>알바노트</h1><p>${esc(problem) || '불러오는 중입니다.'}</p>${problem ? '<button class="in" data-pos="reload">다시 불러오기</button>' : ''}</div>`;
   const workers = [...data.workers].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   return `<header><div><h1>${esc(data.storeName)} 출퇴근</h1><p>자기 이름에서 출근이나 퇴근을 누르고 PIN을 넣으세요. 누른 시각이 그대로 기록됩니다.</p></div>
-    <p class="clock"><span data-pos-day></span><b data-pos-clock></b></p>${data.ownerReady === undefined ? '' : '<button data-pos="owner">점주 전용</button>'}</header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
-    <ul class="cards">${workers.map((w) => workerCard(w, data.today)).join('') || '<li><p>등록된 알바생이 없습니다. 점주 전용의 알바생에서 먼저 등록해 주세요.</p></li>'}</ul>
-    ${pad ? `<div class="cover">${padHtml(pad, data.workers.find((w) => w.id === pad.id) || { name: '' })}</div>` : ''}`;
+    <p class="clock"><span data-pos-day></span><b data-pos-clock></b></p>${fullButton}${data.ownerReady === undefined ? '' : '<button data-pos="owner">점주 전용</button>'}</header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
+    <ul class="cards">${workers.map((w) => workerCard(w, data.today, busy[w.id], failed[w.id])).join('') || '<li><p>등록된 알바생이 없습니다. 점주 전용의 알바생에서 먼저 등록해 주세요.</p></li>'}</ul>`;
 }
 
 // ── src/pos/pos-setup.js ──
@@ -255,8 +265,59 @@ function createSetup({ ask, go, done }) {
   };
 }
 
+// ── src/pos/pos-stamps.js ──
+// 뒤에서 기록 중인 출근·퇴근. 답을 기다리는 동안에도 다른 사람이 바로 찍을 수 있다.
+// show: 화면 다시 그리기, send(하는 일, 내용) → 서버 답, reload: 현황 다시 받기
+function createStamps({ show, send, reload, setWorker }) {
+  const busy = {}, failed = {};
+  let open = 0, mixed = false, waiting = [];
+  return {
+    busy, failed,
+    count: () => open,
+    // 기록 중인 것이 모두 끝날 때까지 기다린다
+    settled: () => (open ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve()),
+    async add(id, mode, time, action, payload) {
+      busy[id] = { mode, time };
+      delete failed[id];
+      if (open) mixed = true;
+      open += 1;
+      show();
+      try {
+        const reply = await send(action, payload);
+        setWorker(id, reply.fresh);
+        return reply.data;
+      } catch (error) {
+        failed[id] = error.message;
+        mixed = true; // 답만 못 받고 기록은 됐을 수 있으므로 현황을 다시 받는다
+        throw error;
+      } finally {
+        delete busy[id];
+        open -= 1;
+        show();
+        if (!open) { waiting.forEach((go) => go()); waiting = []; if (mixed) { mixed = false; reload(); } }
+      }
+    },
+  };
+}
+
+// ── src/pos/pos-copy.js ──
+// 포스에 남겨 두는 출퇴근 현황 사본: 다시 열 때 기다리지 않게 먼저 보여 준다. 화면에 보이는 이름과 출퇴근 시각만 들어 있다.
+const keepPosCopy = (box, data) => { try { box?.setItem('alba-note-pos-data', JSON.stringify(data)); } catch { /* 저장하지 못해도 쓰는 데는 문제없다 */ } };
+const dropPosCopy = (box) => box?.removeItem('alba-note-pos-data');
+
+// 날이 바뀌었으면 어제 찍은 근무는 빼고 보여 준다
+function readPosCopy(box, today) {
+  try {
+    const data = JSON.parse(box?.getItem('alba-note-pos-data') || 'null');
+    if (!data || data.today === today) return data;
+    return { ...data, today, workers: data.workers.map((w) => ({ ...w, done: [] })) };
+  } catch { return null; }
+}
+
 // ── src/pos/pos-app.js ──
 // 포스 화면의 동작: 이름을 고르고 PIN을 누르면 서버에 기록한다
+
+
 
 
 
@@ -265,31 +326,55 @@ const RESULT = { in: (d) => `${d.name} 님, ${d.time} 출근했습니다`, out: 
 const ACTION = { in: 'clockIn', out: 'clockOut', change: 'changePin', owner: 'openOwner', reset: 'resetOwnerPin' };
 // 점주 쪽 창이 틀렸을 때 돌아갈 곳
 const FIRST_STEP = { owner: 'owner', reset: 'mail' };
-const SHOW_RESULT = 3000, LEAVE_PAD = 30000, WAIT_MAIL = 180000;
+const SHOW_RESULT = 1000, LEAVE_PAD = 30000, WAIT_MAIL = 180000;
 
-// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다, openOwner(열쇠): 점주 화면으로 넘어간다
-function createPos({ root, send, token = '', saveToken = () => {}, openOwner, signupCode = '' }) {
-  const state = { data: null, pad: null, problem: '', connecting: !token, setup: newSetup(signupCode) };
-  let padTimer, loadedAt = 0, sentTo = ''; // sentTo: 점주 확인 번호를 보낸 주소
+// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다, openOwner(열쇠, 이 달 자료): 점주 화면으로 넘어간다, box: 현황 사본을 둘 곳
+function createPos({ root, send, token = '', saveToken = () => {}, openOwner, signupCode = '', box = null, full = null }) {
+  const state = { data: token ? readPosCopy(box, koreaDate(Date.now())) : null, pad: null, notice: '', problem: '', connecting: !token, setup: newSetup(signupCode) };
+  let padTimer, noticeTimer, drawn = '', loadedAt = 0, sentTo = ''; // sentTo: 점주 확인 번호를 보낸 주소
 
-  const draw = () => { root.innerHTML = posScreen(state); tick(); };
+  // 숫자를 누를 때마다 카드까지 다시 그리지 않게, 바뀐 층만 그린다
+  root.innerHTML = '<div></div><div></div>';
+  const [base, layer] = root.children;
+  function draw() {
+    const html = posScreen({ ...state, full: full?.can() ? (full.is() ? 'on' : 'off') : '', busy: stamps.busy, failed: stamps.failed });
+    if (html !== drawn) { base.innerHTML = html; drawn = html; tick(); }
+    layer.innerHTML = padLayer(state);
+  }
+  function setData(data) { state.data = data; loadedAt = Date.now(); keepPosCopy(box, data); }
+  const stamps = createStamps({
+    show: draw, send: (action, payload) => askServer(action, payload), reload: () => load(),
+    setWorker: (id, fresh) => { const next = fresh?.workers.find((w) => w.id === id); if (next && state.data) setData({ ...state.data, today: fresh.today, workers: state.data.workers.map((w) => (w.id === id ? next : w)) }); },
+  });
+  // 확인 문구는 1초만 보여 주고, 다른 사람이 누르는 것을 막지 않는다
+  function notify(text) {
+    state.notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { state.notice = ''; draw(); }, SHOW_RESULT);
+    draw();
+  }
   function tick() {
     const day = root.querySelector('[data-pos-day]');
     if (!day) return;
     day.textContent = formatDay(koreaDate(Date.now()));
     root.querySelector('[data-pos-clock]').textContent = koreaTime(Date.now());
   }
-  async function ask(action, payload) {
+  async function askServer(action, payload) {
     const reply = await send({ action, payload, token });
-    if (reply.signedOut && token) { token = ''; saveToken(''); Object.assign(state, { data: null, pad: null, connecting: true, problem: reply.error, setup: newSetup(signupCode) }); }
-    if (reply.fresh) { state.data = reply.fresh; loadedAt = Date.now(); }
+    if (reply.signedOut && token) { token = ''; saveToken(''); dropPosCopy(box); Object.assign(state, { data: null, pad: null, connecting: true, problem: reply.error, setup: newSetup(signupCode) }); }
     if (!reply.ok) throw new Error(reply.error);
-    return reply.data;
+    return reply;
+  }
+  // 그 사이 다른 사람이 찍은 것이 있으면 옛 현황일 수 있으므로 쓰지 않는다
+  async function ask(action, payload) {
+    const { data, fresh } = await askServer(action, payload);
+    if (fresh && !stamps.count()) setData(fresh);
+    return data;
   }
   async function load() {
     if (!token) return draw();
     try { await ask('loadPos', {}); state.problem = ''; } catch (error) { state.problem = error.message; }
-    if (!state.pad) draw(); // 누르는 중에는 화면을 바꾸지 않는다
+    draw();
   }
   function connected(newToken) {
     token = newToken; saveToken(token);
@@ -310,18 +395,23 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   function setPad(pad) {
     state.pad = pad;
     clearTimeout(padTimer);
-    if (pad && !pad.sending) padTimer = setTimeout(() => setPad(null), pad.done ? SHOW_RESULT : pad.step === 'mail' ? WAIT_MAIL : LEAVE_PAD);
+    if (pad && !pad.sending) padTimer = setTimeout(() => setPad(null), pad.step === 'mail' ? WAIT_MAIL : LEAVE_PAD);
     draw();
   }
   function open(mode, id) {
     const { hasPin } = state.data.workers.find((w) => w.id === id);
     setPad({ mode, id, step: hasPin ? 'pin' : 'new', first: !hasPin, typed: '', pin: '', next: '', wrong: '' });
   }
-  function openOwnerPad() {
+  async function openOwnerPad() {
+    // 사장님 폰에서 방금 정했을 수 있으므로, 받은 지 오래된 현황이면 먼저 다시 받는다
+    if (!state.data.ownerReady && Date.now() - loadedAt > 10000) {
+      state.problem = '확인하는 중입니다.'; draw(); await load();
+      if (!state.data || state.pad || state.problem) return;
+    }
     const { ownerReady, canReset } = state.data;
     if (ownerReady) return setPad({ mode: 'owner', step: 'owner', typed: '', wrong: '', canReset });
     if (canReset) return openReset();
-    setPad({ done: '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요' });
+    state.problem = '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요.'; draw();
   }
   // 비밀번호를 처음 정하거나 잊었을 때: 메일로 받은 번호를 넣고 새로 정한다
   const openReset = () => setPad({ mode: 'reset', step: 'ask', typed: '', pin: '', next: '', wrong: '', sentTo });
@@ -332,26 +422,39 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   }
   function press(key) {
     const { pad } = state;
-    if (!pad || pad.sending || pad.done || pad.step === 'ask') return;
+    if (!pad || pad.sending || pad.step === 'ask') return;
     const typed = pad.typed + key;
     if (typed.length < lengthOf(pad)) return setPad({ ...pad, typed, wrong: '' });
     if (pad.step === 'new') return setPad({ ...pad, typed: '', next: typed, step: 'again', wrong: '' });
     if (pad.step === 'again' && typed !== pad.next) return setPad({ ...pad, typed: '', next: '', step: 'new', wrong: '두 번 누른 번호가 다릅니다. 다시 정해 주세요.' });
     if (pad.step === 'mail') return setPad({ ...pad, typed: '', pin: typed, step: 'new', wrong: '' });
     if (pad.step === 'pin' && pad.mode === 'change') return setPad({ ...pad, typed: '', pin: typed, step: 'new' });
-    submit({ ...pad, typed, pin: pad.pin || typed });
+    const full = { ...pad, typed, pin: pad.pin || typed };
+    if (FIRST_STEP[pad.mode]) openOwnerScreen(full); else stamp(full);
   }
-  async function submit(pad) {
+  // 창을 바로 닫고 뒤에서 기록한다. 실패하면 카드에 이유를 남기고, 비어 있으면 창을 다시 연다.
+  async function stamp(pad) {
+    const { mode, id, first } = pad;
+    setPad(null);
+    try {
+      const did = await stamps.add(id, mode, koreaTime(Date.now()), ACTION[mode], { id, pin: pad.pin, next: pad.next, first });
+      notify(did ? RESULT[did.did](did) : first ? 'PIN을 정했습니다' : 'PIN을 바꿨습니다');
+    } catch (error) {
+      if (state.data && !state.pad) setPad({ ...pad, step: first ? 'new' : 'pin', typed: '', pin: '', next: '', wrong: error.message });
+    }
+  }
+  async function openOwnerScreen(pad) {
     setPad({ ...pad, sending: true, wrong: '' });
     try {
-      const reply = await ask(ACTION[pad.mode], pad.mode === 'reset' ? { code: pad.pin, pin: pad.next } : { id: pad.id, pin: pad.pin, next: pad.next, first: pad.first });
-      if (pad.mode === 'reset') sentTo = '';
-      if (FIRST_STEP[pad.mode]) { setPad(null); return openOwner(reply.token); }
-      setPad({ ...pad, done: reply ? RESULT[reply.did](reply) : pad.first ? 'PIN을 정했습니다' : 'PIN을 바꿨습니다' });
+      const month = koreaDate(Date.now()).slice(0, 7);
+      await stamps.settled(); // 화면을 넘기면 기록 결과를 볼 수 없다
+      const reply = await ask(ACTION[pad.mode], pad.mode === 'reset' ? { code: pad.pin, pin: pad.next, month } : { pin: pad.pin, month });
+      sentTo = '';
+      setPad(null);
+      openOwner(reply.token, reply.data);
     } catch (error) {
       if (!state.data) return draw();
-      setPad({ ...pad, step: FIRST_STEP[pad.mode] || (pad.first ? 'new' : 'pin'), typed: '', pin: '', next: '', wrong: error.message });
-      load(); // 답만 못 받고 기록은 됐을 수 있으므로 현황을 다시 받는다
+      setPad({ ...pad, step: FIRST_STEP[pad.mode], typed: '', pin: '', next: '', wrong: error.message });
     }
   }
 
@@ -369,6 +472,7 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
     else if (pos === 'have-number') setPad({ ...state.pad, step: 'mail', wrong: '' });
     else if (pos === 'setup') goSetup({ page: el.dataset.page });
     else if (pos === 'reload') load();
+    else if (pos === 'full') full.toggle();
   });
   root.addEventListener('submit', (e) => { e.preventDefault(); sendSetup(e.target); });
   // 포스에 자판이 있으면 숫자를 쳐도 된다
@@ -380,11 +484,91 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   });
   draw();
   load();
-  return { tick, load, isIdle: () => !state.pad && !state.connecting, loadedAt: () => loadedAt };
+  // 점주 화면에서 바꾼 것을 다시 받고, 저장하지 못한 것이 있으면 알린다
+  async function afterOwner(problem) {
+    await load();
+    if (problem) { state.problem = `점주 전용에서 마지막에 한 일이 저장되지 않았습니다. ${problem}`; draw(); }
+  }
+  return { tick, load, draw, afterOwner, isIdle: () => !state.pad && !state.connecting && !stamps.count(), loadedAt: () => loadedAt };
+}
+
+// ── src/pos/owner-frame.js ──
+// 점주 화면을 포스 화면 위에 연다. 페이지를 옮기지 않으므로 전체 화면이 풀리지 않고, 나올 때 기다리지 않는다.
+const OWNER_LEFT = 'alba-note-owner-left', OWNER_DONE = 'alba-note-owner-done';
+
+// onLeave(): 점주 화면이 가려졌다, onDone(이유): 뒤에서 하던 저장까지 끝났다. 이유가 있으면 저장하지 못한 것이다.
+function openOwnerFrame(token, data, { onLeave, onDone }) {
+  sessionStorage.setItem('alba-note-owner', token);
+  try { if (data) sessionStorage.setItem('alba-note-owner-data', JSON.stringify(data)); } catch { /* 넘기지 못하면 점주 화면이 다시 받는다 */ }
+  const frame = document.createElement('iframe');
+  frame.src = 'owner.html';
+  frame.className = 'owner-frame';
+  frame.title = '점주 전용';
+  frame.allow = 'clipboard-write';
+  document.body.append(frame);
+  frame.focus();
+  const listen = (e) => {
+    if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+    if (e.data?.type === OWNER_LEFT) { frame.hidden = true; onLeave(); }
+    if (e.data?.type === OWNER_DONE) { removeEventListener('message', listen); frame.remove(); onDone(e.data.problem); }
+  };
+  addEventListener('message', listen);
+}
+
+// 점주 화면 쪽에서 닫는다. finish: 하던 저장이 끝나면 못한 이유(없으면 빈 글)를 준다. 따로 열린 화면이면 출퇴근 화면으로 간다.
+async function leaveOwnerFrame(finish) {
+  const inside = parent !== window;
+  if (inside) parent.postMessage({ type: OWNER_LEFT }, location.origin);
+  const problem = await finish();
+  if (inside) parent.postMessage({ type: OWNER_DONE, problem }, location.origin); else location.replace('pos.html');
+}
+
+// ── src/pos/pos-window.js ──
+// 포스를 프로그램처럼 쓰기: 설치 안내 줄, 전체 화면 켜고 끄기
+const FULL = 'alba-note-pos-full', HIDE_BAR = 'alba-note-pos-no-install';
+
+const isProgram = () => ['standalone', 'fullscreen', 'minimal-ui'].some((mode) => matchMedia(`(display-mode: ${mode})`).matches);
+const isFull = () => Boolean(document.fullscreenElement);
+const canFull = () => Boolean(document.fullscreenEnabled);
+const goFull = () => document.documentElement.requestFullscreen().catch(() => {});
+
+function toggleFull() {
+  if (isFull()) { localStorage.removeItem(FULL); document.exitFullscreen(); } else { localStorage.setItem(FULL, '1'); goFull(); }
+}
+
+// 브라우저는 저절로 전체 화면이 되는 것을 막는다. 전에 전체 화면으로 썼으면 처음 만질 때 다시 켠다.
+function watchFull(redraw) {
+  document.addEventListener('fullscreenchange', redraw);
+  if (localStorage.getItem(FULL) && isProgram()) document.addEventListener('click', (e) => { if (!isFull() && !e.target.closest('[data-pos=full]')) goFull(); }, { once: true });
+}
+
+const HOW_INSTALL = '브라우저 오른쪽 위 메뉴를 눌러 주세요. 크롬은 ⋮ → 전송, 저장, 공유 → 페이지를 앱으로 설치, 엣지는 ⋯ → 앱 → 이 사이트를 앱으로 설치입니다.';
+const INSTALLED = '설치했습니다. 이 창은 닫고, 바탕 화면이나 시작 메뉴의 "알바노트 포스"로 열어 주세요.';
+
+// 브라우저로 열었을 때만 맨 위에 설치 줄을 보여 준다
+function watchPosInstall(bar) {
+  if (isProgram() || localStorage.getItem(HIDE_BAR)) return;
+  let prompt = null;
+  const show = (text, buttons) => { bar.innerHTML = `<p>${text}</p>${buttons}`; };
+  const close = '<button data-bar="close">닫기</button>';
+  show('프로그램으로 설치하면 주소창 없이 바로 열립니다.', `<button data-bar="install" class="in">프로그램으로 설치</button>${close}`);
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; });
+  addEventListener('appinstalled', () => show(INSTALLED, close));
+  bar.addEventListener('click', async (e) => {
+    const what = e.target.dataset.bar;
+    if (what === 'close') { localStorage.setItem(HIDE_BAR, '1'); bar.innerHTML = ''; }
+    if (what !== 'install') return;
+    if (!prompt) return show(HOW_INSTALL, close);
+    prompt.prompt();
+    if ((await prompt.userChoice).outcome === 'accepted') show(INSTALLED, close);
+    prompt = null;
+  });
 }
 
 // ── src/pos/start-pos.js ──
 // 매장 포스에서 여는 출퇴근 화면 시작
+
+
 
 
 
@@ -394,11 +578,17 @@ const MINUTE = 60000;
 // 연결 문제도 화면에 보여 줄 답으로 바꾼다
 const sendFromPos = (request) => sendToServer(request).catch((error) => ({ ok: false, error: `${error.message} 기록되지 않았을 수 있으니 다시 눌러 주세요.` }));
 
+sessionStorage.removeItem('alba-note-owner-data');
+const posRoot = document.querySelector('#pos');
 const screen = createPos({
-  root: document.querySelector('#pos'), send: sendFromPos, token: localStorage.getItem(KEY) || '',
+  root: posRoot, send: sendFromPos, token: localStorage.getItem(KEY) || '',
   saveToken: (token) => { if (token) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY); },
-  openOwner: (token) => { sessionStorage.setItem('alba-note-owner', token); location.href = 'owner.html'; },
+  box: localStorage,
+  full: { can: canFull, is: isFull, toggle: toggleFull },
+  openOwner: (token, data) => { posRoot.hidden = true; openOwnerFrame(token, data, { onLeave: () => { posRoot.hidden = false; }, onDone: screen.afterOwner }); },
 });
+watchFull(screen.draw);
+watchPosInstall(document.querySelector('#bar'));
 
 setInterval(screen.tick, 1000);
 // 하루 종일 켜 두는 화면이라 10분마다, 또는 오랜만에 만질 때만 새로 받는다
@@ -410,7 +600,7 @@ async function openNewPos() {
   try {
     const mine = document.querySelector('meta[name="app-version"]').content;
     const latest = (await (await fetch(location.pathname, { cache: 'reload' })).text()).match(/name="app-version" content="([0-9a-f]{12})"/)?.[1];
-    if (latest && latest !== mine && screen.isIdle()) location.reload();
+    if (latest && latest !== mine && screen.isIdle() && !posRoot.hidden) location.reload();
   } catch { /* 다음에 다시 묻는다 */ }
 }
 setInterval(openNewPos, 60 * MINUTE);

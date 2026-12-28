@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createMemoryStore } from '../src/server/memory-store.js';
 import { handleRequest } from '../src/server/api.js';
+import { dropPosCopy, keepPosCopy, readPosCopy } from '../src/pos/pos-copy.js';
+import { createStamps } from '../src/pos/pos-stamps.js';
 import { issueCode, registerDevice } from '../src/server/devices.js';
 
 const terms = { deduction: 'none', wage: 10320, wageFrom: '2026-01-01', hiredOn: '2026-01-01' };
@@ -11,7 +13,7 @@ const MIN = 60000, HOUR = 60 * MIN;
 function world() {
   let time = Date.parse('2026-12-28T09:07:30+09:00'), n = 0;
   const store = createMemoryStore(), mails = [];
-  const ctx = { store, appUrl: 'https://a.test/', now: () => time, newId: () => `id${++n}`, randomInt: (max) => (n * 7 + ++n) % max, hash: (t) => createHash('sha256').update(t).digest('hex'), log: (e) => { throw e; }, mail: (m) => mails.push(m) };
+  const ctx = { store, appUrl: 'https://a.test/', now: () => time, newId: () => `id${++n}`, randomInt: (max) => (n * 7 + ++n) % max, secret: () => 'test', hash: (t) => createHash('sha256').update(t).digest('hex'), log: (e) => { throw e; }, mail: (m) => mails.push(m) };
   for (const s of ['a', 'b']) {
     store.insert('stores', { id: s, storeName: `매장${s}`, payday: 1, rates: {} });
     store.insert('members', { id: `boss-${s}`, storeId: s, role: 'owner', name: '사장', email: `${s}@b.com`, status: 'active', wages: [] });
@@ -159,9 +161,7 @@ test('점주 전용: 비밀번호로 열어 근무·정산·알바생·설정을
   assert.ok(w.see().devices.every((d) => d.kind !== 'pos-owner'));
   w.fails(/번 더 틀리면/, 'setOwnerPin', { pin: '222222', old: '999999' }, token);
   w.ok('setOwnerPin', { pin: '222222', old: '123456' }, token);
-  w.see(token); // 바꾼 화면은 그대로 열려 있다
-  w.ok('lockOwner', {}, token);
-  assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true);
+  assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true); // 비밀번호를 바꾸면 열려 있던 화면이 잠긴다
   w.ok(...open('222222')); w.see();
 });
 test('사장님 폰 없이 포스에서 가입하고, 비밀번호를 정하고, 알바생을 등록한다', () => {
@@ -206,11 +206,40 @@ test('점주 전용 열쇠는 1시간 뒤, 포스를 끊거나 끌 때, 비밀�
   const w = world();
   w.ok('setOwnerPin', { pin: '123456' }, w.boss);
   const open = () => w.ok('openOwner', { pin: '123456' }, w.pos).data.token, gone = (token) => assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true);
-  const a = open(); for (let i = 0; i < 4; i++) open(); gone(a);
   const b = open(); w.wait(61 * MIN); gone(b);
-  const c = open(); w.ok('setOwnerPin', { pin: '123456' }, w.boss); gone(c);
+  const c = open(); w.ok('setOwnerPin', { pin: '654321' }, w.boss); gone(c); w.ok('setOwnerPin', { pin: '123456' }, w.boss);
   const d = open(); w.ok('saveSettings', { storeName: '매장a', payday: 1, posOn: false }, w.boss); gone(d);
   w.ok('saveSettings', { storeName: '매장a', payday: 1, posOn: true }, w.boss);
   const e = open(); w.ok('disconnectDevice', { id: w.see().devices.find((x) => x.kind === 'pos').id }, w.boss); gone(e);
   assert.equal(w.see().devices.filter((x) => x.memberId === 'boss-a').length, 1);
+});
+test('점주 전용을 열면 그 달 자료가 함께 오고, 여는 데 시트를 고치지 않으며, 열쇠는 꾸며 낼 수 없다', () => {
+  const w = world();
+  w.ok('setOwnerPin', { pin: '123456' }, w.boss);
+  const before = JSON.stringify(w.store.all('devices').concat(w.store.all('members')));
+  const { token, data } = w.ok('openOwner', { pin: '123456', month: '2026-12' }, w.pos).data;
+  assert.equal(JSON.stringify(w.store.all('devices').concat(w.store.all('members'))), before);
+  assert.deepEqual([data.me.viaPos, data.month, data.members.length], [true, '2026-12', 2]);
+  assert.doesNotMatch(JSON.stringify(data), /pinHash|tokenHash/);
+  const parts = token.split('.'), fake = (at, value) => parts.map((x, i) => (i === at ? value : x)).join('.');
+  for (const bad of [fake(1, 'boss-b'), fake(2, 'other'), fake(3, String(Number(parts[3]) + 1)), fake(4, ''), 'pos-owner.boss-a', 'pos-owner....']) assert.equal(w.raw('loadMonth', { month: '2026-12' }, bad).signedOut, true, bad);
+});
+test('포스 현황 사본: 날이 바뀌면 어제 근무는 빼고, 깨진 사본은 쓰지 않는다', () => {
+  const kept = {}, box = { setItem: (k, v) => { kept[k] = v; }, getItem: (k) => kept[k] ?? null, removeItem: (k) => delete kept[k] };
+  const data = { storeName: '매장', today: '2026-12-28', workers: [{ id: 'a', name: '민지', done: [{ start: '09:00', end: '12:00' }], missing: [] }] };
+  keepPosCopy(box, data);
+  assert.deepEqual(readPosCopy(box, '2026-12-28'), data);
+  assert.deepEqual(readPosCopy(box, '2026-12-29').workers[0].done, []);
+  kept['alba-note-pos-data'] = '{'; assert.equal(readPosCopy(box, '2026-12-28'), null);
+  dropPosCopy(box); assert.equal(readPosCopy(box, '2026-12-28'), null); assert.equal(readPosCopy(null, '2026-12-28'), null);
+});
+test('포스 기록: 여러 명이 겹쳐 찍어도 각자 결과가 남고, 모두 끝나면 현황을 한 번 다시 받는다', async () => {
+  const rows = {}, waiting = {}; let reloads = 0;
+  const stamps = createStamps({ show() {}, reload() { reloads += 1; }, setWorker: (id, fresh) => { rows[id] = fresh; }, send: (action, { id }) => new Promise((ok, no) => { waiting[id] = { ok, no }; }) });
+  const a = stamps.add('a', 'in', '09:00', 'clockIn', { id: 'a' }), b = stamps.add('b', 'in', '09:00', 'clockIn', { id: 'b' }).catch((e) => e.message);
+  let settled = false; stamps.settled().then(() => { settled = true; });
+  waiting.a.ok({ data: { did: 'in' }, fresh: 1 });
+  assert.deepEqual(await a, { did: 'in' }); assert.equal(reloads, 0); assert.equal(settled, false); assert.deepEqual(Object.keys(stamps.busy), ['b']);
+  waiting.b.no(new Error('번호가 틀림'));
+  assert.equal(await b, '번호가 틀림'); assert.equal(stamps.failed.b, '번호가 틀림'); assert.equal(reloads, 1); assert.equal(settled, true); assert.deepEqual(rows, { a: 1 });
 });

@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#24407a">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="알바노트">
 <link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
-<meta name="app-version" content="59bd4a045284">
+<meta name="app-version" content="74de156900df">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 /* 색: 이디야 매장의 짙은 파랑을 중심으로 흰 바탕을 쓴다 */
@@ -568,6 +568,12 @@ function openSheet(title, body) {
   sheet.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="plain" data-do="closeSheet">닫기</button></header><div class="sheet-body">${body}</div>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+}
+// 창을 먼저 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
+async function saveBehind(save) {
+  const sheet = $('#sheet'), form = $('form', sheet);
+  closeSheet();
+  if (!(await save()) && form?.isConnected && !sheet.open) { sheet.showModal(); sheet.append($('#toast')); }
 }
 function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
 
@@ -1248,6 +1254,13 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
+// 다른 요청의 답에 함께 받은 자료로 화면을 바로 연다
+function startWith(data) {
+  keepData(data);
+  render();
+  loadAhead();
+}
+
 async function request(action, payload) {
   const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
   if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
@@ -1256,6 +1269,7 @@ async function request(action, payload) {
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
+let writeProblem = '';
 function call(action, payload) {
   writes += 1; pending += 1;
   const session = app.session;
@@ -1266,11 +1280,17 @@ function call(action, payload) {
       return { data: reply.data, fresh: Boolean(reply.fresh) };
     } finally { pending -= 1; }
   });
-  lastWrite = job.catch(() => {});
+  lastWrite = job.catch((error) => { writeProblem = error.message; });
   return job;
 }
 
 const isSaving = () => pending > 0;
+// 하던 저장이 모두 끝날 때까지 기다리고, 못한 것이 있으면 이유를 준다
+async function finishSaving() {
+  writeProblem = '';
+  for (let last; last !== lastWrite;) { last = lastWrite; await last; }
+  return writeProblem;
+}
 
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {
@@ -1711,12 +1731,14 @@ const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
-  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  addPosWorker: (v) => saveBehind(() => run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.', '등록하는 중입니다.')),
   ownerPin: async (v) => {
     if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
-    if (await run(() => save('setOwnerPin', { pin: v.pin, old: v.old }), '점주 비밀번호를 정했습니다.')) closeSheet();
+    // 포스에서는 바꾸면 화면이 잠기므로 바로 출퇴근 화면으로 나간다
+    if (isOnPos()) { if (await run(() => call('setOwnerPin', { pin: v.pin, old: v.old }), '바꿨습니다. 새 비밀번호로 다시 열어 주세요.')) { closeSheet(); setTimeout(() => app.lock(), 1200); } return; }
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
   },
-  member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
+  member: (v, form) => saveBehind(() => run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.', '저장하는 중입니다.')),
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
   settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', ...(form.elements.posOn ? { posOn: v.posOn === 'on' } : {}),

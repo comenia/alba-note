@@ -1,6 +1,5 @@
 // 매장 설정 읽기와 저장
 import { ratesFor } from '../core/pay-rates.js';
-import { closeOwnerPos } from './owner-pos.js';
 import { cleanInt, cleanName, need } from './validate.js';
 
 export function readSettings(ctx) {
@@ -23,7 +22,6 @@ function cleanRates(input) {
 export function saveSettings(ctx, me, p) {
   // 포스에서 포스 출퇴근을 끄면 다시 켤 화면이 없으므로 폰에서만 바꾼다
   const posOn = me.viaPos ? undefined : p.posOn;
-  if (posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),

@@ -16,6 +16,13 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
+// 다른 요청의 답에 함께 받은 자료로 화면을 바로 연다
+export function startWith(data) {
+  keepData(data);
+  render();
+  loadAhead();
+}
+
 async function request(action, payload) {
   const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
   if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
@@ -24,6 +31,7 @@ async function request(action, payload) {
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
+let writeProblem = '';
 export function call(action, payload) {
   writes += 1; pending += 1;
   const session = app.session;
@@ -34,11 +42,17 @@ export function call(action, payload) {
       return { data: reply.data, fresh: Boolean(reply.fresh) };
     } finally { pending -= 1; }
   });
-  lastWrite = job.catch(() => {});
+  lastWrite = job.catch((error) => { writeProblem = error.message; });
   return job;
 }
 
 export const isSaving = () => pending > 0;
+// 하던 저장이 모두 끝날 때까지 기다리고, 못한 것이 있으면 이유를 준다
+export async function finishSaving() {
+  writeProblem = '';
+  for (let last; last !== lastWrite;) { last = lastWrite; await last; }
+  return writeProblem;
+}
 
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {

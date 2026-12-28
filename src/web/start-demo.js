@@ -11,7 +11,7 @@ import { demoRows } from './demo-data.js';
 import { setSaved } from './pending.js';
 import { listen } from './events.js';
 import { render } from './render.js';
-import { refresh, run } from './client.js';
+import { refresh, run, startWith } from './client.js';
 import { $, openSheet, closeSheet } from './ui.js';
 
 const mails = [];
@@ -21,7 +21,7 @@ const demoId = () => Array.from({ length: 4 }, () => Math.random().toString(36).
 
 function startDemo() {
   const store = createMemoryStore();
-  const ctx = { store, appUrl: 'https://alba-note.example/', now: () => Date.now(), newId: demoId, randomInt: (n) => Math.floor(Math.random() * n), hash: demoHash, log: (e) => console.error(e), mail: (m) => { mails.unshift(m); drawBar(); } };
+  const ctx = { store, appUrl: 'https://alba-note.example/', now: () => Date.now(), newId: demoId, randomInt: (n) => Math.floor(Math.random() * n), hash: demoHash, secret: () => 'demo', log: (e) => console.error(e), mail: (m) => { mails.unshift(m); drawBar(); } };
   for (const [table, rows] of Object.entries(demoRows(todayText()))) for (const r of rows) store.insert(table, table === 'stores' ? r : { ...r, storeId: 'cafe' });
   const tokenFor = (id) => registerDevice(ctx, store.all('members').find((m) => m.id === id), '체험용 폰').token;
   const phones = { boss: { label: '사장님 폰', token: tokenFor('boss') }, w1: { label: '민지 폰', token: tokenFor('w1') }, fresh: { label: '새 폰', token: '' }, pos: { label: '포스', token: '' } };
@@ -40,15 +40,17 @@ function startDemo() {
     drawBar();
   }
   // 점주 비밀번호를 넣으면 같은 포스에 사장님 화면을 연다
-  function showOwner(token) {
+  function showOwner(token, data) {
     phones.pos.token = token;
     $('#pos').hidden = true; $('#app').hidden = false;
-    openAs('pos');
+    openAs('pos', data);
   }
-  function openAs(key) {
+  function openAs(key, data) {
     setSaved(null);
     Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
-    drawBar(); render();
+    drawBar();
+    if (data) return startWith(data);
+    render();
     if (app.session.token) run(refresh, '', '');
   }
   function showPhone(key) {

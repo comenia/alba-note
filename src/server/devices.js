@@ -1,7 +1,7 @@
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
 import { esc } from '../core/html.js';
 import { cleanEmail, cleanName, cleanProfile, cleanText, need } from './validate.js';
-import { closeOwnerPos, isExpired, isOwnerPos } from './owner-pos.js';
+import { isOwnerPos, isOwnerPosToken, ownerByPosToken } from './owner-pos.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
@@ -38,10 +38,11 @@ export function registerDevice(ctx, member, label, alone = false) {
 
 export function memberByToken(ctx, token) {
   if (!token) return null;
+  if (isOwnerPosToken(token)) return ownerByPosToken(ctx, token);
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isOwnerPos(d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: false } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -148,5 +149,4 @@ export function disconnectDevice(ctx, me, p) {
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   need(!me.viaPos || device.memberId !== me.id, '사장님 폰은 포스에서 끊을 수 없습니다.');
   ctx.store.remove('devices', device.id);
-  if (device.kind === 'pos') closeOwnerPos(ctx);
 }

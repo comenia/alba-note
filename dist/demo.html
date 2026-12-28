@@ -20,12 +20,12 @@
 #pos button{font:inherit;font-weight:700;border:0;border-radius:12px;min-height:56px;padding:8px 16px;background:#dfe6f4;color:#24407a;cursor:pointer;touch-action:manipulation}
 #pos button:active{transform:scale(.98)}#pos button:focus-visible,#pos input:focus-visible{outline:3px solid #6fa0ff;outline-offset:2px}
 #pos .cards .in,#pos .cards .out{width:100%;margin-top:auto;min-height:88px;font-size:24px}#pos .cards p:last-of-type{margin-bottom:12px}
-#pos .in{background:#1b746b;color:#fff}#pos .out{background:#1d5c9f;color:#fff}
+#pos .in{background:#1b746b;color:#fff}#pos .out{background:#c2410c;color:#fff}
 #pos .link{background:none;min-height:44px;margin:4px -8px 0 0;padding:8px;align-self:flex-end;font-size:15px;font-weight:500;color:#4c5464;text-decoration:underline}
 #pos .wrong{color:#b3261e;font-weight:600;min-height:26px}#pos .top-line{margin-bottom:12px}
 #pos .cover{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(12,22,45,.6);overflow:auto}
 #pos .pad{width:100%;max-width:400px;background:#fff;border-radius:20px;padding:24px;text-align:center}#pos .pad h2{font-size:26px;line-height:1.3}
-#pos .done h2{margin:32px 0;font-size:28px}#pos .done button{width:100%}
+#pos .notice{position:fixed;left:50%;top:32px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:20px 32px;border-radius:14px;background:#1c2333;color:#fff;font-size:26px;font-weight:700;pointer-events:none}#pos .cards .doing{color:#1d5c9f;font-weight:600}#pos .cards .wrong{color:#b3261e;font-size:17px}
 #pos .dots{display:flex;justify-content:center;gap:18px;margin:16px 0 8px}#pos .dots i{width:20px;height:20px;border-radius:50%;border:2px solid #24407a}#pos .dots .on{background:#24407a}
 #pos .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}#pos .keys button{min-height:68px;font-size:18px}#pos .keys [data-key]{font-size:28px}
 #pos .connect{max-width:460px;margin:4vh auto 0}#pos .connect p{margin:10px 0}#pos .connect label{display:block;margin:12px 0;font-weight:600}#pos .connect small{display:block;font-size:15px;font-weight:400;color:#4c5464}#pos .connect input{display:block;width:100%;height:56px;margin-top:4px;padding:0 14px;font:inherit;border:1px solid #8b95a8;border-radius:12px;background:#fff;color:#141b2b}#pos .connect .number{height:76px;margin:16px 0;text-align:center;font-size:36px;font-weight:700;letter-spacing:4px}
@@ -34,6 +34,11 @@
 @media(max-width:860px){#pos .cards{grid-template-columns:repeat(2,1fr)}#pos header{flex-wrap:wrap}#pos header div{flex:1 1 100%}#pos .clock{flex:1;text-align:left}}
 @media(max-width:560px){#pos{padding:16px}#pos .cards{grid-template-columns:1fr}}
 @media(max-height:640px){#pos .pad{padding:14px 20px}#pos .keys button{min-height:52px}#pos .dots{margin:8px 0 2px}}
+
+/* 설치 안내 줄과 점주 화면 */
+#bar:empty{display:none}#bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px;padding:8px 32px;background:#dfe6f4;color:#1c2333;font:16px/1.4 "Pretendard Variable",Pretendard,"Malgun Gothic","Noto Sans KR",sans-serif;word-break:keep-all}
+#bar p{margin:0}#bar button{font:inherit;font-weight:700;min-height:44px;padding:4px 16px;border:1px solid #c9d0dd;border-radius:10px;background:#fff;color:#24407a;cursor:pointer}
+.owner-frame{position:fixed;top:0;left:0;width:100%;height:100%;border:0;background:#fff}.owner-frame[hidden]{display:none}
 </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -599,7 +604,6 @@ function cleanShift(p) {
 
 
 
-
 function readSettings(ctx) {
   const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
   return { ...settings, rates: settings.rates || {} };
@@ -620,7 +624,6 @@ function cleanRates(input) {
 function saveSettings(ctx, me, p) {
   // 포스에서 포스 출퇴근을 끄면 다시 켤 화면이 없으므로 폰에서만 바꾼다
   const posOn = me.viaPos ? undefined : p.posOn;
-  if (posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),
@@ -765,16 +768,32 @@ const KIND = 'pos-owner', LIFE = 3600000;
 const PHONE_ONLY = ['makeMoveCode', 'saveProfile'];
 
 const storeOwner = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
+// 전에 시트에 적던 점주 화면 열쇠. 이제 쓰지 않는다.
 const isOwnerPos = (device) => device.kind === KIND;
-const isExpired = (ctx, device) => isOwnerPos(device) && Date.parse(device.createdAt) + LIFE < ctx.now();
 const canUse = (me, action) => !me.viaPos || !PHONE_ONLY.includes(action);
 const hasOwnerPin = (ctx) => Boolean(storeOwner(ctx)?.pinHash);
 
-// 폰에서는 바로 정하고, 포스에서는 지금 비밀번호를 먼저 확인한다
+// 시트에 적지 않고 서버만 아는 값으로 서명한다. 시트에 적으면 여는 데 2초쯤 더 걸린다.
+// 비밀번호를 바꾸거나 포스를 끊으면 서명이나 포스가 맞지 않아 저절로 못 쓰게 된다.
+const signOwnerPos = (ctx, owner, posId, until) => ctx.hash([ctx.secret(), KIND, owner.id, posId, until, owner.pinHash].join(':'));
+function startOwnerPos(ctx, owner) {
+  const until = ctx.now() + LIFE;
+  return { token: [KIND, owner.id, ctx.posId, until, signOwnerPos(ctx, owner, ctx.posId, until)].join('.') };
+}
+const isOwnerPosToken = (token) => String(token).startsWith(`${KIND}.`);
+function ownerByPosToken(ctx, token) {
+  const [, id, posId, until, sign] = String(token).split('.');
+  const owner = ctx.store.all('members').find((m) => m.id === id && m.role === 'owner' && m.status === 'active');
+  if (!owner?.pinHash || !(Number(until) > ctx.now()) || sign !== signOwnerPos(ctx, owner, posId, until)) return null;
+  const pos = ctx.store.all('devices').some((d) => d.id === posId && d.kind === 'pos' && d.storeId === owner.storeId);
+  const isOn = ctx.store.all('stores').some((s) => s.id === owner.storeId && s.posOn);
+  return pos && isOn ? { ...owner, deviceId: posId, viaPos: true } : null;
+}
+
+// 폰에서는 바로 정하고, 포스에서는 지금 비밀번호를 먼저 확인한다. 열려 있던 점주 화면은 모두 잠긴다.
 function setOwnerPin(ctx, me, p) {
   need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
   if (me.viaPos) verifyPin(ctx, me, p.old, '점주 전용에서 "비밀번호를 잊었어요"를 누르세요.');
-  closeOwnerPos(ctx, me.deviceId);
   savePin(ctx, me.id, p.pin);
 }
 
@@ -785,21 +804,8 @@ function openOwner(ctx, p) {
   verifyPin(ctx, owner, p.pin, '"비밀번호를 잊었어요"를 누르세요.');
   return startOwnerPos(ctx, owner);
 }
-
-function startOwnerPos(ctx, owner) {
-  closeOwnerPos(ctx);
-  const token = ctx.newId() + ctx.newId();
-  ctx.store.insert('devices', { id: ctx.newId(), memberId: owner.id, kind: KIND, label: '포스 점주 화면', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
-  return { token };
-}
-
-// 매장의 점주 화면을 모두 잠근다. exceptId는 지금 쓰고 있는 화면이다.
-function closeOwnerPos(ctx, exceptId) {
-  for (const d of ctx.store.all('devices')) if (isOwnerPos(d) && d.id !== exceptId) ctx.store.remove('devices', d.id);
-}
-function lockOwner(ctx, me) {
-  if (me.viaPos) ctx.store.remove('devices', me.deviceId);
-}
+// 예전 화면이 잠글 때 부른다. 열쇠를 시트에 두지 않으므로 할 일이 없다.
+const lockOwner = () => {};
 
 // ── src/server/devices.js ──
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
@@ -842,10 +848,11 @@ function registerDevice(ctx, member, label, alone = false) {
 
 function memberByToken(ctx, token) {
   if (!token) return null;
+  if (isOwnerPosToken(token)) return ownerByPosToken(ctx, token);
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isOwnerPos(d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: false } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -952,7 +959,6 @@ function disconnectDevice(ctx, me, p) {
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   need(!me.viaPos || device.memberId !== me.id, '사장님 폰은 포스에서 끊을 수 없습니다.');
   ctx.store.remove('devices', device.id);
-  if (device.kind === 'pos') closeOwnerPos(ctx);
 }
 
 // ── src/server/pos-devices.js ──
@@ -982,12 +988,12 @@ function addPosDevice(ctx, storeId) {
 }
 
 // 연결이 끊겼으면 null
-function storeByPosToken(ctx, token) {
+function posByToken(ctx, token) {
   const tokenHash = token && ctx.hash(String(token));
   const device = token && ctx.store.all('devices').find((d) => d.kind === 'pos' && d.tokenHash === tokenHash);
   if (!device) return null;
   need(isOn(ctx, device.storeId), OFF);
-  return device.storeId;
+  return device;
 }
 
 // ── src/pos/pos-setup-view.js ──
@@ -1028,14 +1034,15 @@ function timeLines(w, today) {
   const done = w.done.map((s) => timeLine('', s.start, s.end)), open = w.open ? [timeLine(w.open.date < today ? `${formatDay(w.open.date)} ` : '', w.open.start, '-')] : [];
   return [...done, ...open].join('') || '<p>아직 안 찍음</p>';
 }
-function workerCard(w, today) {
+const DOING = { in: (b) => `출근 <b>${b.time}</b> 기록 중`, out: (b) => `퇴근 <b>${b.time}</b> 기록 중`, change: () => 'PIN 바꾸는 중' };
+function workerCard(w, today, busy, wrong) {
   const did = w.open ? 'out' : 'in';
-  return `<li><h2>${esc(w.name)}</h2>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}${timeLines(w, today)}
-    <button class="${did}" data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button><button class="link" data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button></li>`;
+  return `<li><h2>${esc(w.name)}</h2>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}${timeLines(w, today)}${busy ? `<p class="doing">${DOING[busy.mode](busy)}</p>` : wrong ? `<p class="wrong" role="alert">${esc(wrong)}</p>` : ''}
+    <button class="${did}" ${busy ? 'disabled' : ''} data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button><button class="link" ${busy ? 'disabled' : ''} data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button></li>`;
 }
 
 function padText(pad) {
-  if (pad.sending) return pad.mode === 'owner' ? '여는 중입니다.' : pad.mode === 'reset' ? '확인하는 중입니다.' : '기록하는 중입니다.';
+  if (pad.sending) return pad.mode === 'owner' ? '여는 중입니다.' : '확인하는 중입니다.';
   if (pad.step === 'mail') return `${esc(pad.sentTo)} 주소로 보낸 번호 6자리를 누르세요. 없으면 스팸함도 확인해 주세요.`;
   if (pad.mode === 'reset' && pad.step === 'new') return ASK.newOwner;
   return pad.mode === 'change' && pad.step === 'pin' ? '지금 쓰는 PIN을 누르세요' : ASK[pad.step];
@@ -1046,21 +1053,23 @@ const mailPad = (pad) => `<div class="pad" role="dialog" aria-label="${TITLES.re
 
 function padHtml(pad, worker) {
   if (pad.step === 'ask') return mailPad(pad);
-  if (pad.done) return `<div class="pad done" role="status"><h2>${esc(pad.done)}</h2><button data-pos="close">확인</button></div>`;
   const keys = [...'123456789'].map((n) => `<button data-pos="key" data-key="${n}">${n}</button>`).join('');
   return `<div class="pad" role="dialog" aria-label="${esc(worker.name)} ${TITLES[pad.mode]}"><h2>${esc(`${worker.name} ${TITLES[pad.mode]}`.trim())}</h2><p>${padText(pad)}</p>
     <div class="dots" aria-label="${pad.typed.length}자리 누름">${Array.from({ length: lengthOf(pad) }, (_, i) => `<i class="${i < pad.typed.length ? 'on' : ''}"></i>`).join('')}</div><p class="wrong" role="alert">${esc(pad.wrong)}</p>
     <div class="keys">${keys}<button data-pos="close">취소</button><button data-pos="key" data-key="0">0</button><button data-pos="erase">지우기</button></div>${pad.mode === 'owner' && pad.canReset ? '<button class="link" data-pos="forgot">비밀번호를 잊었어요</button>' : ''}</div>`;
 }
 
-function posScreen({ data, pad, problem, connecting, setup }) {
+// 카드 위에 뜨는 것: PIN 창과 잠깐 나오는 확인 문구
+const padLayer = ({ data, pad, notice }) => `${pad && data ? `<div class="cover">${padHtml(pad, data.workers.find((w) => w.id === pad.id) || { name: '' })}</div>` : ''}${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}`;
+
+function posScreen({ data, problem, connecting, setup, busy, failed, full }) {
+  const fullButton = full ? `<button data-pos="full">${full === 'on' ? '전체 화면 끝내기' : '전체 화면'}</button>` : '';
   if (connecting) return setupScreen(setup, problem);
   if (!data) return `<div class="connect"><h1>알바노트</h1><p>${esc(problem) || '불러오는 중입니다.'}</p>${problem ? '<button class="in" data-pos="reload">다시 불러오기</button>' : ''}</div>`;
   const workers = [...data.workers].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   return `<header><div><h1>${esc(data.storeName)} 출퇴근</h1><p>자기 이름에서 출근이나 퇴근을 누르고 PIN을 넣으세요. 누른 시각이 그대로 기록됩니다.</p></div>
-    <p class="clock"><span data-pos-day></span><b data-pos-clock></b></p>${data.ownerReady === undefined ? '' : '<button data-pos="owner">점주 전용</button>'}</header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
-    <ul class="cards">${workers.map((w) => workerCard(w, data.today)).join('') || '<li><p>등록된 알바생이 없습니다. 점주 전용의 알바생에서 먼저 등록해 주세요.</p></li>'}</ul>
-    ${pad ? `<div class="cover">${padHtml(pad, data.workers.find((w) => w.id === pad.id) || { name: '' })}</div>` : ''}`;
+    <p class="clock"><span data-pos-day></span><b data-pos-clock></b></p>${fullButton}${data.ownerReady === undefined ? '' : '<button data-pos="owner">점주 전용</button>'}</header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
+    <ul class="cards">${workers.map((w) => workerCard(w, data.today, busy[w.id], failed[w.id])).join('') || '<li><p>등록된 알바생이 없습니다. 점주 전용의 알바생에서 먼저 등록해 주세요.</p></li>'}</ul>`;
 }
 
 // ── src/pos/pos-setup.js ──
@@ -1086,8 +1095,59 @@ function createSetup({ ask, go, done }) {
   };
 }
 
+// ── src/pos/pos-stamps.js ──
+// 뒤에서 기록 중인 출근·퇴근. 답을 기다리는 동안에도 다른 사람이 바로 찍을 수 있다.
+// show: 화면 다시 그리기, send(하는 일, 내용) → 서버 답, reload: 현황 다시 받기
+function createStamps({ show, send, reload, setWorker }) {
+  const busy = {}, failed = {};
+  let open = 0, mixed = false, waiting = [];
+  return {
+    busy, failed,
+    count: () => open,
+    // 기록 중인 것이 모두 끝날 때까지 기다린다
+    settled: () => (open ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve()),
+    async add(id, mode, time, action, payload) {
+      busy[id] = { mode, time };
+      delete failed[id];
+      if (open) mixed = true;
+      open += 1;
+      show();
+      try {
+        const reply = await send(action, payload);
+        setWorker(id, reply.fresh);
+        return reply.data;
+      } catch (error) {
+        failed[id] = error.message;
+        mixed = true; // 답만 못 받고 기록은 됐을 수 있으므로 현황을 다시 받는다
+        throw error;
+      } finally {
+        delete busy[id];
+        open -= 1;
+        show();
+        if (!open) { waiting.forEach((go) => go()); waiting = []; if (mixed) { mixed = false; reload(); } }
+      }
+    },
+  };
+}
+
+// ── src/pos/pos-copy.js ──
+// 포스에 남겨 두는 출퇴근 현황 사본: 다시 열 때 기다리지 않게 먼저 보여 준다. 화면에 보이는 이름과 출퇴근 시각만 들어 있다.
+const keepPosCopy = (box, data) => { try { box?.setItem('alba-note-pos-data', JSON.stringify(data)); } catch { /* 저장하지 못해도 쓰는 데는 문제없다 */ } };
+const dropPosCopy = (box) => box?.removeItem('alba-note-pos-data');
+
+// 날이 바뀌었으면 어제 찍은 근무는 빼고 보여 준다
+function readPosCopy(box, today) {
+  try {
+    const data = JSON.parse(box?.getItem('alba-note-pos-data') || 'null');
+    if (!data || data.today === today) return data;
+    return { ...data, today, workers: data.workers.map((w) => ({ ...w, done: [] })) };
+  } catch { return null; }
+}
+
 // ── src/pos/pos-app.js ──
 // 포스 화면의 동작: 이름을 고르고 PIN을 누르면 서버에 기록한다
+
+
 
 
 
@@ -1096,31 +1156,55 @@ const RESULT = { in: (d) => `${d.name} 님, ${d.time} 출근했습니다`, out: 
 const ACTION = { in: 'clockIn', out: 'clockOut', change: 'changePin', owner: 'openOwner', reset: 'resetOwnerPin' };
 // 점주 쪽 창이 틀렸을 때 돌아갈 곳
 const FIRST_STEP = { owner: 'owner', reset: 'mail' };
-const SHOW_RESULT = 3000, LEAVE_PAD = 30000, WAIT_MAIL = 180000;
+const SHOW_RESULT = 1000, LEAVE_PAD = 30000, WAIT_MAIL = 180000;
 
-// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다, openOwner(열쇠): 점주 화면으로 넘어간다
-function createPos({ root, send, token = '', saveToken = () => {}, openOwner, signupCode = '' }) {
-  const state = { data: null, pad: null, problem: '', connecting: !token, setup: newSetup(signupCode) };
-  let padTimer, loadedAt = 0, sentTo = ''; // sentTo: 점주 확인 번호를 보낸 주소
+// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다, openOwner(열쇠, 이 달 자료): 점주 화면으로 넘어간다, box: 현황 사본을 둘 곳
+function createPos({ root, send, token = '', saveToken = () => {}, openOwner, signupCode = '', box = null, full = null }) {
+  const state = { data: token ? readPosCopy(box, koreaDate(Date.now())) : null, pad: null, notice: '', problem: '', connecting: !token, setup: newSetup(signupCode) };
+  let padTimer, noticeTimer, drawn = '', loadedAt = 0, sentTo = ''; // sentTo: 점주 확인 번호를 보낸 주소
 
-  const draw = () => { root.innerHTML = posScreen(state); tick(); };
+  // 숫자를 누를 때마다 카드까지 다시 그리지 않게, 바뀐 층만 그린다
+  root.innerHTML = '<div></div><div></div>';
+  const [base, layer] = root.children;
+  function draw() {
+    const html = posScreen({ ...state, full: full?.can() ? (full.is() ? 'on' : 'off') : '', busy: stamps.busy, failed: stamps.failed });
+    if (html !== drawn) { base.innerHTML = html; drawn = html; tick(); }
+    layer.innerHTML = padLayer(state);
+  }
+  function setData(data) { state.data = data; loadedAt = Date.now(); keepPosCopy(box, data); }
+  const stamps = createStamps({
+    show: draw, send: (action, payload) => askServer(action, payload), reload: () => load(),
+    setWorker: (id, fresh) => { const next = fresh?.workers.find((w) => w.id === id); if (next && state.data) setData({ ...state.data, today: fresh.today, workers: state.data.workers.map((w) => (w.id === id ? next : w)) }); },
+  });
+  // 확인 문구는 1초만 보여 주고, 다른 사람이 누르는 것을 막지 않는다
+  function notify(text) {
+    state.notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { state.notice = ''; draw(); }, SHOW_RESULT);
+    draw();
+  }
   function tick() {
     const day = root.querySelector('[data-pos-day]');
     if (!day) return;
     day.textContent = formatDay(koreaDate(Date.now()));
     root.querySelector('[data-pos-clock]').textContent = koreaTime(Date.now());
   }
-  async function ask(action, payload) {
+  async function askServer(action, payload) {
     const reply = await send({ action, payload, token });
-    if (reply.signedOut && token) { token = ''; saveToken(''); Object.assign(state, { data: null, pad: null, connecting: true, problem: reply.error, setup: newSetup(signupCode) }); }
-    if (reply.fresh) { state.data = reply.fresh; loadedAt = Date.now(); }
+    if (reply.signedOut && token) { token = ''; saveToken(''); dropPosCopy(box); Object.assign(state, { data: null, pad: null, connecting: true, problem: reply.error, setup: newSetup(signupCode) }); }
     if (!reply.ok) throw new Error(reply.error);
-    return reply.data;
+    return reply;
+  }
+  // 그 사이 다른 사람이 찍은 것이 있으면 옛 현황일 수 있으므로 쓰지 않는다
+  async function ask(action, payload) {
+    const { data, fresh } = await askServer(action, payload);
+    if (fresh && !stamps.count()) setData(fresh);
+    return data;
   }
   async function load() {
     if (!token) return draw();
     try { await ask('loadPos', {}); state.problem = ''; } catch (error) { state.problem = error.message; }
-    if (!state.pad) draw(); // 누르는 중에는 화면을 바꾸지 않는다
+    draw();
   }
   function connected(newToken) {
     token = newToken; saveToken(token);
@@ -1141,18 +1225,23 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   function setPad(pad) {
     state.pad = pad;
     clearTimeout(padTimer);
-    if (pad && !pad.sending) padTimer = setTimeout(() => setPad(null), pad.done ? SHOW_RESULT : pad.step === 'mail' ? WAIT_MAIL : LEAVE_PAD);
+    if (pad && !pad.sending) padTimer = setTimeout(() => setPad(null), pad.step === 'mail' ? WAIT_MAIL : LEAVE_PAD);
     draw();
   }
   function open(mode, id) {
     const { hasPin } = state.data.workers.find((w) => w.id === id);
     setPad({ mode, id, step: hasPin ? 'pin' : 'new', first: !hasPin, typed: '', pin: '', next: '', wrong: '' });
   }
-  function openOwnerPad() {
+  async function openOwnerPad() {
+    // 사장님 폰에서 방금 정했을 수 있으므로, 받은 지 오래된 현황이면 먼저 다시 받는다
+    if (!state.data.ownerReady && Date.now() - loadedAt > 10000) {
+      state.problem = '확인하는 중입니다.'; draw(); await load();
+      if (!state.data || state.pad || state.problem) return;
+    }
     const { ownerReady, canReset } = state.data;
     if (ownerReady) return setPad({ mode: 'owner', step: 'owner', typed: '', wrong: '', canReset });
     if (canReset) return openReset();
-    setPad({ done: '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요' });
+    state.problem = '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요.'; draw();
   }
   // 비밀번호를 처음 정하거나 잊었을 때: 메일로 받은 번호를 넣고 새로 정한다
   const openReset = () => setPad({ mode: 'reset', step: 'ask', typed: '', pin: '', next: '', wrong: '', sentTo });
@@ -1163,26 +1252,39 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   }
   function press(key) {
     const { pad } = state;
-    if (!pad || pad.sending || pad.done || pad.step === 'ask') return;
+    if (!pad || pad.sending || pad.step === 'ask') return;
     const typed = pad.typed + key;
     if (typed.length < lengthOf(pad)) return setPad({ ...pad, typed, wrong: '' });
     if (pad.step === 'new') return setPad({ ...pad, typed: '', next: typed, step: 'again', wrong: '' });
     if (pad.step === 'again' && typed !== pad.next) return setPad({ ...pad, typed: '', next: '', step: 'new', wrong: '두 번 누른 번호가 다릅니다. 다시 정해 주세요.' });
     if (pad.step === 'mail') return setPad({ ...pad, typed: '', pin: typed, step: 'new', wrong: '' });
     if (pad.step === 'pin' && pad.mode === 'change') return setPad({ ...pad, typed: '', pin: typed, step: 'new' });
-    submit({ ...pad, typed, pin: pad.pin || typed });
+    const full = { ...pad, typed, pin: pad.pin || typed };
+    if (FIRST_STEP[pad.mode]) openOwnerScreen(full); else stamp(full);
   }
-  async function submit(pad) {
+  // 창을 바로 닫고 뒤에서 기록한다. 실패하면 카드에 이유를 남기고, 비어 있으면 창을 다시 연다.
+  async function stamp(pad) {
+    const { mode, id, first } = pad;
+    setPad(null);
+    try {
+      const did = await stamps.add(id, mode, koreaTime(Date.now()), ACTION[mode], { id, pin: pad.pin, next: pad.next, first });
+      notify(did ? RESULT[did.did](did) : first ? 'PIN을 정했습니다' : 'PIN을 바꿨습니다');
+    } catch (error) {
+      if (state.data && !state.pad) setPad({ ...pad, step: first ? 'new' : 'pin', typed: '', pin: '', next: '', wrong: error.message });
+    }
+  }
+  async function openOwnerScreen(pad) {
     setPad({ ...pad, sending: true, wrong: '' });
     try {
-      const reply = await ask(ACTION[pad.mode], pad.mode === 'reset' ? { code: pad.pin, pin: pad.next } : { id: pad.id, pin: pad.pin, next: pad.next, first: pad.first });
-      if (pad.mode === 'reset') sentTo = '';
-      if (FIRST_STEP[pad.mode]) { setPad(null); return openOwner(reply.token); }
-      setPad({ ...pad, done: reply ? RESULT[reply.did](reply) : pad.first ? 'PIN을 정했습니다' : 'PIN을 바꿨습니다' });
+      const month = koreaDate(Date.now()).slice(0, 7);
+      await stamps.settled(); // 화면을 넘기면 기록 결과를 볼 수 없다
+      const reply = await ask(ACTION[pad.mode], pad.mode === 'reset' ? { code: pad.pin, pin: pad.next, month } : { pin: pad.pin, month });
+      sentTo = '';
+      setPad(null);
+      openOwner(reply.token, reply.data);
     } catch (error) {
       if (!state.data) return draw();
-      setPad({ ...pad, step: FIRST_STEP[pad.mode] || (pad.first ? 'new' : 'pin'), typed: '', pin: '', next: '', wrong: error.message });
-      load(); // 답만 못 받고 기록은 됐을 수 있으므로 현황을 다시 받는다
+      setPad({ ...pad, step: FIRST_STEP[pad.mode], typed: '', pin: '', next: '', wrong: error.message });
     }
   }
 
@@ -1200,6 +1302,7 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
     else if (pos === 'have-number') setPad({ ...state.pad, step: 'mail', wrong: '' });
     else if (pos === 'setup') goSetup({ page: el.dataset.page });
     else if (pos === 'reload') load();
+    else if (pos === 'full') full.toggle();
   });
   root.addEventListener('submit', (e) => { e.preventDefault(); sendSetup(e.target); });
   // 포스에 자판이 있으면 숫자를 쳐도 된다
@@ -1211,7 +1314,12 @@ function createPos({ root, send, token = '', saveToken = () => {}, openOwner, si
   });
   draw();
   load();
-  return { tick, load, isIdle: () => !state.pad && !state.connecting, loadedAt: () => loadedAt };
+  // 점주 화면에서 바꾼 것을 다시 받고, 저장하지 못한 것이 있으면 알린다
+  async function afterOwner(problem) {
+    await load();
+    if (problem) { state.problem = `점주 전용에서 마지막에 한 일이 저장되지 않았습니다. ${problem}`; draw(); }
+  }
+  return { tick, load, draw, afterOwner, isIdle: () => !state.pad && !state.connecting && !stamps.count(), loadedAt: () => loadedAt };
 }
 
 // ── src/server/archive.js ──
@@ -1631,11 +1739,12 @@ function resetOwnerPin(ctx, p) {
   const owner = takeDeviceCode(ctx, [storeOwner(ctx)], p.code);
   need(owner, WRONG);
   savePin(ctx, owner.id, p.pin);
-  return startOwnerPos(ctx, owner);
+  return startOwnerPos(ctx, storeOwner(ctx)); // 새 비밀번호로 서명한다
 }
 
 // ── src/server/pos.js ──
 // 포스 출퇴근: 누른 시각을 서버 시계로 기록한다. 포스에는 이름과 오늘 출퇴근만 보낸다.
+
 
 
 
@@ -1686,7 +1795,13 @@ function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner, askOwnerCode, resetOwnerPin };
+// 점주 화면을 열 때 그 달 자료까지 한 번에 보내, 연 뒤에 다시 기다리지 않게 한다
+const withMonth = (open) => (ctx, p) => {
+  const { token } = open(ctx, p);
+  return { token, ...(p.month ? { data: loadMonth(ctx, ownerByPosToken(ctx, token), p) } : {}) };
+};
+
+const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner: withMonth(openOwner), askOwnerCode, resetOwnerPin: withMonth(resetOwnerPin) };
 
 // ── src/server/api.js ──
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
@@ -1716,9 +1831,9 @@ const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, n
 
 // 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
 function runPos(ctx, run, token, payload) {
-  const storeId = storeByPosToken(ctx, token);
-  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
-  const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
+  const pos = posByToken(ctx, token);
+  if (!pos) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
+  const own = { ...ctx, storeId: pos.storeId, posId: pos.id, store: scopeStore(ctx.store, pos.storeId) };
   const data = run(own, payload) ?? null;
   return { ok: true, data, fresh: loadPos(own) };
 }
@@ -1869,6 +1984,12 @@ function openSheet(title, body) {
   sheet.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="plain" data-do="closeSheet">닫기</button></header><div class="sheet-body">${body}</div>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+}
+// 창을 먼저 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
+async function saveBehind(save) {
+  const sheet = $('#sheet'), form = $('form', sheet);
+  closeSheet();
+  if (!(await save()) && form?.isConnected && !sheet.open) { sheet.showModal(); sheet.append($('#toast')); }
 }
 function closeSheet() { keepToast(); if ($('#sheet').open) $('#sheet').close(); }
 
@@ -2482,6 +2603,13 @@ function keepData(fresh) {
   app.saveData?.(app.saved);
 }
 
+// 다른 요청의 답에 함께 받은 자료로 화면을 바로 연다
+function startWith(data) {
+  keepData(data);
+  render();
+  loadAhead();
+}
+
 async function request(action, payload) {
   const reply = await app.send({ action, payload, token: app.session?.token, month: app.month });
   if (reply.signedOut) { app.saveSession({ token: '' }); setSaved(null); app.unsaved = []; app.welcome = 'home'; render(); }
@@ -2490,6 +2618,7 @@ async function request(action, payload) {
 }
 
 // 저장은 누른 순서대로 하나씩 보낸다. 답에 새 자료가 함께 오면 그것을 쓴다.
+let writeProblem = '';
 function call(action, payload) {
   writes += 1; pending += 1;
   const session = app.session;
@@ -2500,11 +2629,17 @@ function call(action, payload) {
       return { data: reply.data, fresh: Boolean(reply.fresh) };
     } finally { pending -= 1; }
   });
-  lastWrite = job.catch(() => {});
+  lastWrite = job.catch((error) => { writeProblem = error.message; });
   return job;
 }
 
 const isSaving = () => pending > 0;
+// 하던 저장이 모두 끝날 때까지 기다리고, 못한 것이 있으면 이유를 준다
+async function finishSaving() {
+  writeProblem = '';
+  for (let last; last !== lastWrite;) { last = lastWrite; await last; }
+  return writeProblem;
+}
 
 // center의 앞뒤 달을 받아 모아 둔다
 async function loadAround(center) {
@@ -2945,12 +3080,14 @@ const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
-  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  addPosWorker: (v) => saveBehind(() => run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.', '등록하는 중입니다.')),
   ownerPin: async (v) => {
     if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
-    if (await run(() => save('setOwnerPin', { pin: v.pin, old: v.old }), '점주 비밀번호를 정했습니다.')) closeSheet();
+    // 포스에서는 바꾸면 화면이 잠기므로 바로 출퇴근 화면으로 나간다
+    if (isOnPos()) { if (await run(() => call('setOwnerPin', { pin: v.pin, old: v.old }), '바꿨습니다. 새 비밀번호로 다시 열어 주세요.')) { closeSheet(); setTimeout(() => app.lock(), 1200); } return; }
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
   },
-  member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
+  member: (v, form) => saveBehind(() => run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.', '저장하는 중입니다.')),
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
   settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', ...(form.elements.posOn ? { posOn: v.posOn === 'on' } : {}),
@@ -3020,7 +3157,7 @@ const demoId = () => Array.from({ length: 4 }, () => Math.random().toString(36).
 
 function startDemo() {
   const store = createMemoryStore();
-  const ctx = { store, appUrl: 'https://alba-note.example/', now: () => Date.now(), newId: demoId, randomInt: (n) => Math.floor(Math.random() * n), hash: demoHash, log: (e) => console.error(e), mail: (m) => { mails.unshift(m); drawBar(); } };
+  const ctx = { store, appUrl: 'https://alba-note.example/', now: () => Date.now(), newId: demoId, randomInt: (n) => Math.floor(Math.random() * n), hash: demoHash, secret: () => 'demo', log: (e) => console.error(e), mail: (m) => { mails.unshift(m); drawBar(); } };
   for (const [table, rows] of Object.entries(demoRows(todayText()))) for (const r of rows) store.insert(table, table === 'stores' ? r : { ...r, storeId: 'cafe' });
   const tokenFor = (id) => registerDevice(ctx, store.all('members').find((m) => m.id === id), '체험용 폰').token;
   const phones = { boss: { label: '사장님 폰', token: tokenFor('boss') }, w1: { label: '민지 폰', token: tokenFor('w1') }, fresh: { label: '새 폰', token: '' }, pos: { label: '포스', token: '' } };
@@ -3039,15 +3176,17 @@ function startDemo() {
     drawBar();
   }
   // 점주 비밀번호를 넣으면 같은 포스에 사장님 화면을 연다
-  function showOwner(token) {
+  function showOwner(token, data) {
     phones.pos.token = token;
     $('#pos').hidden = true; $('#app').hidden = false;
-    openAs('pos');
+    openAs('pos', data);
   }
-  function openAs(key) {
+  function openAs(key, data) {
     setSaved(null);
     Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
-    drawBar(); render();
+    drawBar();
+    if (data) return startWith(data);
+    render();
     if (app.session.token) run(refresh, '', '');
   }
   function showPhone(key) {

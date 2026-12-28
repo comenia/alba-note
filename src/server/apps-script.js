@@ -27,6 +27,15 @@ function useSavedRates() {
   } catch (error) { console.error('받아 둔 요율을 읽지 못했습니다. ' + error); }
 }
 
+// 점주 화면 열쇠를 서명하는 값. 처음 쓸 때 만들고 밖으로 보내지 않는다.
+function serverSecret() {
+  const props = PropertiesService.getScriptProperties(), kept = props.getProperty('secret');
+  if (kept) return kept;
+  const made = Utilities.getUuid() + Utilities.getUuid();
+  props.setProperty('secret', made);
+  return made;
+}
+
 const tableCache = () => createTableCache(CacheService.getScriptCache(), Object.keys(TABLES), () => Utilities.getUuid());
 
 function appsScriptContext() {
@@ -39,6 +48,7 @@ function appsScriptContext() {
     newId: () => Utilities.getUuid().replace(/-/g, ''),
     randomInt: (max) => parseInt(hash(Utilities.getUuid() + Utilities.getUuid()).slice(0, 12), 16) % max,
     hash,
+    secret: serverSecret,
     log: (error) => console.error(error && error.stack ? error.stack : error),
     mail: ({ to, subject, html, replyTo, fromName }) => MailApp.sendEmail({ to, subject, htmlBody: html, ...(replyTo ? { replyTo } : {}), ...(fromName ? { name: fromName } : {}) }),
   };

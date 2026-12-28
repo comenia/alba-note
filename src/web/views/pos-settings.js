@@ -1,7 +1,7 @@
 // 사장님 설정의 포스 부분: 켜기, 연결된 포스, 연결 번호
 import { app } from '../state.js';
 import { esc } from '../../core/html.js';
-import { openSheet } from '../ui.js';
+import { field, openSheet } from '../ui.js';
 import { plainUrl } from '../links.js';
 
 // 예전 서버에는 이 기능이 없으므로 보여 주지 않는다
@@ -14,7 +14,13 @@ export function posBlock() {
   if (!isReady() || !app.data.settings.posOn) return '';
   const list = app.data.devices.filter((d) => d.kind === 'pos');
   return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
-    <button class="big" data-do="makePosCode">포스 연결하기</button>`;
+    <button class="big" data-do="makePosCode">포스 연결하기</button>
+    <button class="big" data-do="openOwnerPin">${app.data.me.hasPin ? '점주 비밀번호 바꾸기' : '점주 비밀번호 정하기'}</button><p class="note">포스의 "점주 전용" 버튼을 열 때 씁니다.${app.data.me.hasPin ? '' : ' 아직 정하지 않아 열 수 없습니다.'}</p>`;
+}
+
+export function openOwnerPinForm() {
+  const digits = 'type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" title="숫자 6자리" required';
+  openSheet('점주 비밀번호', `<form data-form="ownerPin">${field('pin', '숫자 6자리', digits, '알바생에게 알려 주지 마세요. 5번 틀리면 10분 동안 막힙니다.')}${field('again', '한 번 더', digits)}<button class="primary big">저장</button></form>`);
 }
 
 export function openPosCode({ code }) {

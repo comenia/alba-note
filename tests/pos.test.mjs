@@ -135,3 +135,36 @@ test('포스만 쓰는 알바생은 스스로 폰을 연결할 수 없고, 사�
   w.ok('clockIn', w.first, w.pos); // 폰을 연결해도 포스는 그대로 쓴다
   assert.equal(w.see(token).punches.length, 1);
 });
+test('점주 전용: 비밀번호로 열고, 근무와 정산만 되며 연락처와 계좌는 가지 않는다', () => {
+  const w = world(), open = (pin) => ['openOwner', { pin }, w.pos];
+  assert.equal(w.ok('loadPos', {}, w.pos).fresh.ownerReady, false);
+  w.fails(/먼저 정해/, ...open('123456'));
+  w.fails(/숫자 6자리/, 'setOwnerPin', { pin: '1234' }, w.boss);
+  w.ok('setOwnerPin', { pin: '123456' }, w.boss);
+  w.store.update('members', w.minji, { bank: '비밀은행', phone: '010-9999', birth: '2001-02-03', email: 'm@m.com' });
+  w.fails(/4번 더/, ...open('000000'));
+  const { token } = w.ok(...open('123456')).data;
+  w.ok('addShift', { memberId: w.minji, date: '2026-12-27', start: '09:00', end: '12:00' }, token);
+  const seen = w.see(token);
+  assert.doesNotMatch(JSON.stringify(seen), /비밀은행|010-9999|2001-02-03|pinHash/);
+  assert.equal(seen.me.viaPos, true); assert.equal(seen.shifts[0].source, 'pos-owner'); assert.equal(seen.members[0].wages[0].wage, 10320);
+  for (const action of ['saveSettings', 'saveMember', 'inviteMember', 'leaveMember', 'makePosCode', 'setOwnerPin', 'clearPin', 'makeMoveCode', 'saveProfile', 'disconnectDevice']) w.fails(/사용할 수 없는/, action, {}, token);
+  assert.equal(w.ok('sendPayslips', { month: '2026-12', memberIds: [w.minji] }, token).data.results[0].ok, true);
+  assert.match(w.mails.at(-1).html, /2001-02-03/); // 메일에는 그대로 들어간다
+  assert.ok(w.see().devices.every((d) => d.kind !== 'pos-owner'));
+  w.ok('lockOwner', {}, token);
+  assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true);
+  w.ok('loadMonth', { month: '2026-12' }, w.boss);
+});
+test('점주 전용 열쇠는 1시간 뒤, 포스를 끊거나 끌 때, 비밀번호를 바꿀 때 끝나고 사장님 폰은 끊기지 않는다', () => {
+  const w = world();
+  w.ok('setOwnerPin', { pin: '123456' }, w.boss);
+  const open = () => w.ok('openOwner', { pin: '123456' }, w.pos).data.token, gone = (token) => assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true);
+  const a = open(); for (let i = 0; i < 4; i++) open(); gone(a);
+  const b = open(); w.wait(61 * MIN); gone(b);
+  const c = open(); w.ok('setOwnerPin', { pin: '123456' }, w.boss); gone(c);
+  const d = open(); w.ok('saveSettings', { storeName: '매장a', payday: 1, posOn: false }, w.boss); gone(d);
+  w.ok('saveSettings', { storeName: '매장a', payday: 1, posOn: true }, w.boss);
+  const e = open(); w.ok('disconnectDevice', { id: w.see().devices.find((x) => x.kind === 'pos').id }, w.boss); gone(e);
+  assert.equal(w.see().devices.filter((x) => x.memberId === 'boss-a').length, 1);
+});

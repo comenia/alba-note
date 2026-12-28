@@ -7,20 +7,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
 /* 포스 화면: 멀리서도 읽히게 크게, 오래된 크롬에서도 보이게 단순한 규칙만 쓴다 */
-#pos{min-height:100vh;box-sizing:border-box;padding:24px 32px 40px;background:#e9eef8;color:#141b2b;color-scheme:light;font:18px/1.45 "Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
+#pos{min-height:100vh;box-sizing:border-box;padding:24px 32px 40px;background:#f6f7f9;color:#1c2333;color-scheme:light;font:18px/1.45 "Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
 #pos[hidden]{display:none}
 #pos *{box-sizing:border-box}#pos h1,#pos h2,#pos p,#pos ul{margin:0;padding:0}#pos ul{list-style:none}
-#pos header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:4px 24px;margin-bottom:24px}
-#pos h1{font-size:28px;line-height:1.25;color:#24407a}
-#pos .clock{display:flex;align-items:baseline;gap:14px;font-size:20px}#pos .clock b{font-size:48px;line-height:1;color:#24407a}
-#pos .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
-#pos .cards li{display:flex;flex-direction:column;background:#fff;border-radius:16px;padding:20px}
-#pos .cards h2{font-size:26px;line-height:1.3}#pos .cards p{margin:2px 0 14px;color:#4c5872}#pos .cards p b{color:#24407a}#pos .cards .late{color:#8a4b00;font-size:16px;margin-top:-8px}
+#pos header{display:flex;align-items:center;gap:12px 28px;margin-bottom:24px}#pos header div{flex:1}#pos header p{color:#4c5464}#pos header button{flex:none;background:#fff;border:1px solid #c9d0dd}
+#pos h1{font-size:26px;line-height:1.3;color:#24407a}
+#pos .clock{flex:none;text-align:right}#pos .clock span{display:block;font-size:16px}#pos .clock b{display:block;font-size:40px;line-height:1.05;color:#24407a}
+/* 가로 화면에 한 줄 3칸. 이름, 출퇴근 시각, 카드를 채우는 큰 버튼, 오른쪽 아래 PIN 바꾸기 */
+#pos .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 24px}
+#pos .cards li{display:flex;flex-direction:column;background:#fff;border:1px solid #dcdfe6;border-radius:14px;padding:20px 22px 8px;min-width:0}
+#pos .cards h2{font-size:24px;line-height:1.35}#pos .cards p{color:#4c5464;font-size:19px}#pos .cards p b{font-weight:600;color:#1c2333}#pos .cards .late{color:#8a4b00;font-size:16px}
 #pos button{font:inherit;font-weight:700;border:0;border-radius:12px;min-height:56px;padding:8px 16px;background:#dfe6f4;color:#24407a;cursor:pointer;touch-action:manipulation}
 #pos button:active{transform:scale(.98)}#pos button:focus-visible,#pos input:focus-visible{outline:3px solid #6fa0ff;outline-offset:2px}
-#pos .cards button{width:100%}#pos .cards .in,#pos .cards .out{margin-top:auto;min-height:72px;font-size:24px}
-#pos .in{background:#17705f;color:#fff}#pos .out{background:#24407a;color:#fff}
-#pos .link{background:none;min-height:44px;margin-top:6px;font-size:16px;font-weight:500;color:#4c5872;text-decoration:underline}
+#pos .cards .in,#pos .cards .out{width:100%;margin-top:auto;min-height:88px;font-size:24px}#pos .cards p:last-of-type{margin-bottom:12px}
+#pos .in{background:#1b746b;color:#fff}#pos .out{background:#1d5c9f;color:#fff}
+#pos .link{background:none;min-height:44px;margin:4px -8px 0 0;padding:8px;align-self:flex-end;font-size:15px;font-weight:500;color:#4c5464;text-decoration:underline}
 #pos .wrong{color:#b3261e;font-weight:600;min-height:26px}#pos .top-line{margin-bottom:12px}
 #pos .cover{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(12,22,45,.6);overflow:auto}
 #pos .pad{width:100%;max-width:400px;background:#fff;border-radius:20px;padding:24px;text-align:center}#pos .pad h2{font-size:26px;line-height:1.3}
@@ -28,7 +29,8 @@
 #pos .dots{display:flex;justify-content:center;gap:18px;margin:16px 0 8px}#pos .dots i{width:20px;height:20px;border-radius:50%;border:2px solid #24407a}#pos .dots .on{background:#24407a}
 #pos .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}#pos .keys button{min-height:68px;font-size:18px}#pos .keys [data-key]{font-size:28px}
 #pos .connect{max-width:460px;margin:8vh auto 0}#pos .connect p{margin:10px 0}#pos .connect input{display:block;width:100%;height:76px;margin:16px 0;text-align:center;font:inherit;font-size:36px;font-weight:700;letter-spacing:4px;border:2px solid #24407a;border-radius:12px;background:#fff;color:#141b2b}#pos .connect button{width:100%;min-height:72px;font-size:22px}
-@media(max-width:600px){#pos{padding:16px}#pos .cards{grid-template-columns:1fr}}
+@media(max-width:860px){#pos .cards{grid-template-columns:repeat(2,1fr)}#pos header{flex-wrap:wrap}#pos header div{flex:1 1 100%}#pos .clock{flex:1;text-align:left}}
+@media(max-width:560px){#pos{padding:16px}#pos .cards{grid-template-columns:1fr}}
 @media(max-height:640px){#pos .pad{padding:14px 20px}#pos .keys button{min-height:52px}#pos .dots{margin:8px 0 2px}}
 </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -108,6 +110,7 @@ dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{backgroun
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 .punches{padding:4px 16px}.punches li{display:flex;align-items:center;gap:10px;padding:8px 0}.punches span{flex:1}.punches small{display:block}.punches button{font-size:14px;flex:none}.punches .missing{background:light-dark(#fff4dc,#3a2c10);margin:0 -16px;padding:8px 16px}
 .pos-address{font-weight:700;font-size:18px;word-break:break-all}.pos-code{font-size:40px;font-weight:800;letter-spacing:2px;color:var(--navy);text-align:center;font-variant-numeric:tabular-nums}
+.bar .lock{min-height:44px;background:#ffffff26;color:var(--on-navy)}
 </style>
 </head>
 <body>
@@ -450,11 +453,13 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 
 
-const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false };
+const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false, lock: null };
 
 function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// 포스의 점주 전용 화면인지. 연락처와 계좌가 없고 근무와 정산만 있다.
+const isOnPos = () => Boolean(app.data.me.viaPos);
 const isOwner = () => app.data.me.role === 'owner';
 const memberOf = (id) => app.data.members.find((m) => m.id === id);
 const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;
@@ -581,8 +586,211 @@ function cleanShift(p) {
   return shift;
 }
 
+// ── src/server/settings.js ──
+// 매장 설정 읽기와 저장
+
+
+
+
+function readSettings(ctx) {
+  const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
+  return { ...settings, rates: settings.rates || {} };
+}
+
+function cleanRates(input) {
+  const values = {};
+  for (const key of ['minWage', 'pension', 'health', 'care', 'employment']) {
+    const n = Number(input[key]);
+    need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
+    values[key] = n;
+  }
+  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
+  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
+  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
+}
+
+function saveSettings(ctx, me, p) {
+  if (p.posOn === false) closeOwnerPos(ctx);
+  ctx.store.update('stores', ctx.storeId, {
+    storeName: cleanName(p.storeName),
+    fiveOrMore: Boolean(p.fiveOrMore),
+    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
+    payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
+    rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
+  });
+}
+
+// ── src/server/members.js ──
+// 알바생 초대와 정보 수정
+
+
+
+
+
+
+function findWorker(ctx, id) {
+  const worker = ctx.store.all('members').find((m) => m.id === id && m.role === 'worker');
+  need(worker, '알바생을 찾을 수 없습니다.');
+  return worker;
+}
+
+function cleanWorkTerms(p) {
+  need(p.deduction in DEDUCTION_TYPES, '공제 방식을 골라 주세요.');
+  return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
+}
+function needFreeEmail(ctx, email, exceptId) {
+  need(!email || !ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
+}
+const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
+const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
+
+function sendInvite(ctx, member) {
+  const code = issueCode(ctx, { ...member, storeId: ctx.storeId }, 'invite');
+  const link = `${ctx.appUrl}#c=${code}`;
+  const store = readSettings(ctx).storeName;
+  let mailed = true;
+  try {
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+  } catch (error) { mailed = false; }
+  return { link, code, mailed };
+}
+
+function inviteMember(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email);
+  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() };
+  ctx.store.insert('members', member);
+  return sendInvite(ctx, member);
+}
+
+// 폰 없이 포스만 쓰는 알바생. 이메일은 명세서를 받을 때만 있으면 된다.
+function addPosWorker(ctx, me, p) {
+  const email = p.email ? cleanEmail(p.email) : '';
+  needFreeEmail(ctx, email);
+  ctx.store.insert('members', { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'pos', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() });
+}
+
+function reinviteMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  need(worker.email, '이메일을 먼저 저장해 주세요.');
+  return sendInvite(ctx, worker);
+}
+
+function saveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  const email = !p.email && worker.status === 'pos' ? '' : cleanEmail(p.email);
+  needFreeEmail(ctx, email, worker.id);
+  const wage = cleanWage(p);
+  const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
+  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), ...cleanHiredOn(p), name: cleanName(p.name), email, wages });
+}
+
+// 기록은 남기고 접속만 막는다
+function leaveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  need(!ctx.store.all('punches').some((x) => x.memberId === worker.id), '포스에 퇴근을 안 찍은 기록이 있습니다. 달력에서 먼저 정리해 주세요.');
+  ctx.store.update('members', worker.id, { status: 'left' });
+  for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
+}
+
+function saveProfile(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email, me.id);
+  ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
+}
+
+// ── src/server/pin.js ──
+// 포스에서 본인을 확인하는 PIN 4자리. 처음 쓸 때 본인이 정하고, 5번 틀리면 10분 동안 막는다.
+
+
+
+const MAX_TRIES = 5, REST = 10 * 60000;
+const hashPin = (ctx, id, pin) => ctx.hash(`${id}:${pin}`);
+const isDigits = (value, count) => new RegExp(`^\\d{${count}}$`).test(String(value ?? ''));
+function savePin(ctx, id, pin) {
+  ctx.store.update('members', id, { pinHash: hashPin(ctx, id, pin), pinTries: 0, pinLockedUntil: '' });
+}
+
+// 틀리면 멈춘다. help는 막혔을 때 다른 방법을 알려 주는 문장이다.
+function verifyPin(ctx, member, pin, help) {
+  const resting = member.pinLockedUntil && Date.parse(member.pinLockedUntil) > ctx.now();
+  need(!resting, `여러 번 틀렸습니다. 10분 뒤 다시 하거나 ${help}`);
+  const right = member.pinHash === hashPin(ctx, member.id, pin), tries = right ? 0 : member.pinTries + 1, lock = tries >= MAX_TRIES;
+  if (!right || member.pinTries) ctx.store.update('members', member.id, { pinTries: lock ? 0 : tries, pinLockedUntil: lock ? new Date(ctx.now() + REST).toISOString() : '' });
+  need(right, lock ? '5번 틀려 10분 동안 쓸 수 없습니다.' : `번호가 맞지 않습니다. ${MAX_TRIES - tries}번 더 틀리면 10분 동안 막힙니다.`);
+}
+
+// 알바생 PIN이 맞으면 그 사람을 돌려준다. 정한 PIN이 없으면 지금 것으로 정한다.
+function checkPin(ctx, p) {
+  const worker = findWorker(ctx, p.id);
+  need(isDigits(p.pin, 4), 'PIN은 숫자 4자리입니다.');
+  need(worker.status !== 'left', '퇴사한 알바생입니다.');
+  if (worker.pinHash) verifyPin(ctx, worker, p.pin, '사장님께 PIN을 지워 달라고 하세요.');
+  else { need(p.first, 'PIN이 지워졌습니다. 새 PIN을 정해 주세요.'); savePin(ctx, worker.id, p.pin); }
+  return worker;
+}
+
+function changePin(ctx, p) {
+  need(isDigits(p.next, 4), 'PIN은 숫자 4자리입니다.');
+  savePin(ctx, checkPin(ctx, p).id, p.next);
+}
+
+// 사장님이 지우면 다음에 포스에서 새로 정한다
+function clearPin(ctx, me, p) {
+  ctx.store.update('members', findWorker(ctx, p.id).id, { pinHash: '', pinTries: 0, pinLockedUntil: '' });
+}
+
+// 화면으로 보낼 때 PIN 정보는 있는지 없는지만 알려 준다
+function hidePin({ pinHash, pinTries, pinLockedUntil, ...member }) {
+  return { ...member, hasPin: Boolean(pinHash) };
+}
+
+// ── src/server/owner-pos.js ──
+// 포스의 "점주 전용": 비밀번호를 넣으면 1시간짜리 열쇠를 주고, 근무와 정산만 할 수 있게 한다.
+// 포스는 알바생도 쓰는 기기라 연락처와 계좌는 보내지 않고, 알바생 정보와 설정은 폰에서만 바꾼다.
+
+
+
+const KIND = 'pos-owner', LIFE = 3600000;
+const ALLOWED = ['loadMonth', 'addShift', 'requestEdit', 'requestDelete', 'answerChange', 'cancelChange', 'removePunch', 'setHolidayWeek', 'addAdjustment', 'removeAdjustment', 'sendPayslips', 'lockOwner'];
+const ownerOf = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
+
+const isOwnerPos = (device) => device.kind === KIND;
+const isExpired = (ctx, device) => isOwnerPos(device) && Date.parse(device.createdAt) + LIFE < ctx.now();
+const canUse = (me, action) => !me.viaPos || ALLOWED.includes(action);
+const hasOwnerPin = (ctx) => Boolean(ownerOf(ctx)?.pinHash);
+
+// 사장님 폰에서만 정한다
+function setOwnerPin(ctx, me, p) {
+  need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
+  closeOwnerPos(ctx);
+  savePin(ctx, me.id, p.pin);
+}
+
+function openOwner(ctx, p) {
+  const owner = ownerOf(ctx);
+  need(owner?.pinHash, '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요.');
+  need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
+  verifyPin(ctx, owner, p.pin, '사장님 폰에서 비밀번호를 새로 정하세요.');
+  closeOwnerPos(ctx);
+  const token = ctx.newId() + ctx.newId();
+  ctx.store.insert('devices', { id: ctx.newId(), memberId: owner.id, kind: KIND, label: '포스 점주 화면', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
+  return { token };
+}
+
+// 매장의 점주 화면을 모두 잠근다
+function closeOwnerPos(ctx) {
+  for (const d of ctx.store.all('devices')) if (isOwnerPos(d)) ctx.store.remove('devices', d.id);
+}
+function lockOwner(ctx, me) {
+  if (me.viaPos) ctx.store.remove('devices', me.deviceId);
+}
+
+const hidePrivate = ({ phone, birth, bank, ...member }) => member;
+
 // ── src/server/devices.js ──
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
+
 
 
 
@@ -611,7 +819,7 @@ const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
 
 // alone: 폰을 바꾼 알바생은 새 폰만 남기고 이전 연결을 모두 끊는다
 function registerDevice(ctx, member, label, alone = false) {
-  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
+  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id && !d.kind);
   const keep = alone ? 0 : MAX_DEVICES - 1;
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
   const token = ctx.newId() + ctx.newId();
@@ -622,9 +830,9 @@ function registerDevice(ctx, member, label, alone = false) {
 function memberByToken(ctx, token) {
   if (!token) return null;
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash);
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -724,6 +932,7 @@ function disconnectDevice(ctx, me, p) {
   const device = ctx.store.all('devices').find((d) => d.id === p.id);
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   ctx.store.remove('devices', device.id);
+  if (device.kind === 'pos') closeOwnerPos(ctx);
 }
 
 // ── src/server/pos-devices.js ──
@@ -762,24 +971,26 @@ function storeByPosToken(ctx, token) {
 
 
 
-const TITLES = { in: '출근', out: '퇴근', change: 'PIN 바꾸기' };
-const ASK = { pin: 'PIN 4자리를 누르세요', new: '사용할 PIN 4자리를 정하세요', again: '한 번 더 누르세요' };
+const TITLES = { in: '출근', out: '퇴근', change: 'PIN 바꾸기', owner: '점주 전용' };
+const ASK = { pin: 'PIN 4자리를 누르세요', new: '사용할 PIN 4자리를 정하세요', again: '한 번 더 누르세요', owner: '점주 비밀번호 6자리를 누르세요' };
+const lengthOf = (pad) => (pad.mode === 'owner' ? 6 : 4);
 
-function stateLine(w, today) {
-  if (w.open) return `<b>${w.open.date < today ? `${formatDay(w.open.date)} ` : ''}${w.open.start} 출근</b>`;
-  return w.done.length ? `오늘 ${w.done.map((s) => `${s.start}~${s.end}`).join(', ')}` : '아직 안 찍음';
+const timeLine = (day, start, end) => `<p>${day}출근 <b>${start}</b> 퇴근 <b>${end}</b></p>`;
+function timeLines(w, today) {
+  const done = w.done.map((s) => timeLine('', s.start, s.end)), open = w.open ? [timeLine(w.open.date < today ? `${formatDay(w.open.date)} ` : '', w.open.start, '-')] : [];
+  return [...done, ...open].join('') || '<p>아직 안 찍음</p>';
 }
 function workerCard(w, today) {
   const did = w.open ? 'out' : 'in';
-  return `<li><h2>${esc(w.name)}</h2><p>${stateLine(w, today)}</p>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}
-    <button class="${did}" data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button>${w.hasPin ? `<button class="link" data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button>` : ''}</li>`;
+  return `<li><h2>${esc(w.name)}</h2>${w.missing.map((m) => `<p class="late">${formatDay(m.date)} ${m.start} 출근, 퇴근 안 찍음</p>`).join('')}${timeLines(w, today)}
+    <button class="${did}" data-pos="open" data-mode="${did}" data-id="${w.id}">${TITLES[did]}</button><button class="link" data-pos="open" data-mode="change" data-id="${w.id}">PIN 바꾸기</button></li>`;
 }
 
 function padHtml(pad, worker) {
   if (pad.done) return `<div class="pad done" role="status"><h2>${esc(pad.done)}</h2><button data-pos="close">확인</button></div>`;
   const keys = [...'123456789'].map((n) => `<button data-pos="key" data-key="${n}">${n}</button>`).join('');
-  return `<div class="pad" role="dialog" aria-label="${esc(worker.name)} ${TITLES[pad.mode]}"><h2>${esc(worker.name)} ${TITLES[pad.mode]}</h2><p>${pad.sending ? '기록하는 중입니다.' : pad.mode === 'change' && pad.step === 'pin' ? '지금 쓰는 PIN을 누르세요' : ASK[pad.step]}</p>
-    <div class="dots" aria-label="${pad.typed.length}자리 누름">${[0, 1, 2, 3].map((i) => `<i class="${i < pad.typed.length ? 'on' : ''}"></i>`).join('')}</div><p class="wrong" role="alert">${esc(pad.wrong)}</p>
+  return `<div class="pad" role="dialog" aria-label="${esc(worker.name)} ${TITLES[pad.mode]}"><h2>${esc(`${worker.name} ${TITLES[pad.mode]}`.trim())}</h2><p>${pad.sending ? pad.mode === 'owner' ? '여는 중입니다.' : '기록하는 중입니다.' : pad.mode === 'change' && pad.step === 'pin' ? '지금 쓰는 PIN을 누르세요' : ASK[pad.step]}</p>
+    <div class="dots" aria-label="${pad.typed.length}자리 누름">${Array.from({ length: lengthOf(pad) }, (_, i) => `<i class="${i < pad.typed.length ? 'on' : ''}"></i>`).join('')}</div><p class="wrong" role="alert">${esc(pad.wrong)}</p>
     <div class="keys">${keys}<button data-pos="close">취소</button><button data-pos="key" data-key="0">0</button><button data-pos="erase">지우기</button></div></div>`;
 }
 
@@ -788,7 +999,8 @@ function posScreen({ data, pad, problem, connecting }) {
     <form data-pos-form><input id="pos-number" inputmode="numeric" autocomplete="off" maxlength="9" aria-label="연결 번호" required><button class="in">연결하기</button></form><p class="wrong" role="alert">${esc(problem)}</p></div>`;
   if (!data) return `<div class="connect"><h1>알바노트</h1><p>${esc(problem) || '불러오는 중입니다.'}</p>${problem ? '<button class="in" data-pos="reload">다시 불러오기</button>' : ''}</div>`;
   const workers = [...data.workers].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  return `<header><h1>${esc(data.storeName)}</h1><p class="clock"><span data-pos-day></span><b data-pos-clock></b></p></header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
+  return `<header><div><h1>${esc(data.storeName)} 출퇴근</h1><p>자기 이름에서 출근이나 퇴근을 누르고 PIN을 넣으세요. 누른 시각이 그대로 기록됩니다.</p></div>
+    <p class="clock"><span data-pos-day></span><b data-pos-clock></b></p>${data.ownerReady === undefined ? '' : '<button data-pos="owner">점주 전용</button>'}</header>${problem ? `<p class="wrong top-line" role="alert">${esc(problem)}</p>` : ''}
     <ul class="cards">${workers.map((w) => workerCard(w, data.today)).join('') || '<li><p>등록된 알바생이 없습니다. 사장님 폰에서 먼저 등록해 주세요.</p></li>'}</ul>
     ${pad ? `<div class="cover">${padHtml(pad, data.workers.find((w) => w.id === pad.id) || { name: '' })}</div>` : ''}`;
 }
@@ -799,11 +1011,11 @@ function posScreen({ data, pad, problem, connecting }) {
 
 
 const RESULT = { in: (d) => `${d.name} 님, ${d.time} 출근했습니다`, out: (d) => `${d.name} 님, ${d.time} 퇴근했습니다`, cancel: (d) => `${d.name} 님, 방금 찍은 출근을 취소했습니다` };
-const ACTION = { in: 'clockIn', out: 'clockOut', change: 'changePin' };
+const ACTION = { in: 'clockIn', out: 'clockOut', change: 'changePin', owner: 'openOwner' };
 const SHOW_RESULT = 3000, LEAVE_PAD = 30000;
 
-// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다
-function createPos({ root, send, token = '', saveToken = () => {} }) {
+// send(요청) → 서버 답, saveToken(열쇠): 연결을 기억하거나 지운다, openOwner(열쇠): 점주 화면으로 넘어간다
+function createPos({ root, send, token = '', saveToken = () => {}, openOwner }) {
   const state = { data: null, pad: null, problem: '', connecting: !token };
   let padTimer, loadedAt = 0;
 
@@ -842,11 +1054,15 @@ function createPos({ root, send, token = '', saveToken = () => {} }) {
     const { hasPin } = state.data.workers.find((w) => w.id === id);
     setPad({ mode, id, step: hasPin ? 'pin' : 'new', first: !hasPin, typed: '', pin: '', next: '', wrong: '' });
   }
+  function openOwnerPad() {
+    if (!state.data.ownerReady) return setPad({ done: '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요' });
+    setPad({ mode: 'owner', step: 'owner', typed: '', wrong: '' });
+  }
   function press(key) {
     const { pad } = state;
     if (!pad || pad.sending || pad.done) return;
     const typed = pad.typed + key;
-    if (typed.length < 4) return setPad({ ...pad, typed, wrong: '' });
+    if (typed.length < lengthOf(pad)) return setPad({ ...pad, typed, wrong: '' });
     if (pad.step === 'new') return setPad({ ...pad, typed: '', next: typed, step: 'again', wrong: '' });
     if (pad.step === 'again' && typed !== pad.next) return setPad({ ...pad, typed: '', next: '', step: 'new', wrong: '두 번 누른 PIN이 다릅니다. 다시 정해 주세요.' });
     if (pad.step === 'pin' && pad.mode === 'change') return setPad({ ...pad, typed: '', pin: typed, step: 'new' });
@@ -856,10 +1072,11 @@ function createPos({ root, send, token = '', saveToken = () => {} }) {
     setPad({ ...pad, sending: true, wrong: '' });
     try {
       const reply = await ask(ACTION[pad.mode], { id: pad.id, pin: pad.pin, next: pad.next, first: pad.first });
-      setPad({ ...pad, done: reply ? RESULT[reply.did](reply) : 'PIN을 바꿨습니다' });
+      if (pad.mode === 'owner') { setPad(null); return openOwner(reply.token); }
+      setPad({ ...pad, done: reply ? RESULT[reply.did](reply) : pad.first ? 'PIN을 정했습니다' : 'PIN을 바꿨습니다' });
     } catch (error) {
       if (!state.data) return draw();
-      setPad({ ...pad, step: pad.first ? 'new' : 'pin', typed: '', pin: '', next: '', wrong: error.message });
+      setPad({ ...pad, step: pad.mode === 'owner' ? 'owner' : pad.first ? 'new' : 'pin', typed: '', pin: '', next: '', wrong: error.message });
       load(); // 답만 못 받고 기록은 됐을 수 있으므로 현황을 다시 받는다
     }
   }
@@ -869,6 +1086,7 @@ function createPos({ root, send, token = '', saveToken = () => {} }) {
     if (!el) return;
     const { pos, mode, id, key } = el.dataset;
     if (pos === 'open') open(mode, id);
+    else if (pos === 'owner') openOwnerPad();
     else if (pos === 'key') press(key);
     else if (pos === 'erase') { if (!state.pad.sending) setPad({ ...state.pad, typed: state.pad.typed.slice(0, -1) }); }
     else if (pos === 'close') { if (!state.pad.sending) setPad(null); }
@@ -885,117 +1103,6 @@ function createPos({ root, send, token = '', saveToken = () => {} }) {
   draw();
   load();
   return { tick, load, isIdle: () => !state.pad && !state.connecting, loadedAt: () => loadedAt };
-}
-
-// ── src/server/settings.js ──
-// 매장 설정 읽기와 저장
-
-
-
-function readSettings(ctx) {
-  const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
-  return { ...settings, rates: settings.rates || {} };
-}
-
-function cleanRates(input) {
-  const values = {};
-  for (const key of ['minWage', 'pension', 'health', 'care', 'employment']) {
-    const n = Number(input[key]);
-    need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
-    values[key] = n;
-  }
-  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
-  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
-  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
-}
-
-function saveSettings(ctx, me, p) {
-  ctx.store.update('stores', ctx.storeId, {
-    storeName: cleanName(p.storeName),
-    fiveOrMore: Boolean(p.fiveOrMore),
-    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
-    payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
-    rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
-  });
-}
-
-// ── src/server/members.js ──
-// 알바생 초대와 정보 수정
-
-
-
-
-
-
-function findWorker(ctx, id) {
-  const worker = ctx.store.all('members').find((m) => m.id === id && m.role === 'worker');
-  need(worker, '알바생을 찾을 수 없습니다.');
-  return worker;
-}
-
-function cleanWorkTerms(p) {
-  need(p.deduction in DEDUCTION_TYPES, '공제 방식을 골라 주세요.');
-  return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
-}
-function needFreeEmail(ctx, email, exceptId) {
-  need(!email || !ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
-}
-const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
-const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
-
-function sendInvite(ctx, member) {
-  const code = issueCode(ctx, { ...member, storeId: ctx.storeId }, 'invite');
-  const link = `${ctx.appUrl}#c=${code}`;
-  const store = readSettings(ctx).storeName;
-  let mailed = true;
-  try {
-    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
-  } catch (error) { mailed = false; }
-  return { link, code, mailed };
-}
-
-function inviteMember(ctx, me, p) {
-  const email = cleanEmail(p.email);
-  needFreeEmail(ctx, email);
-  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() };
-  ctx.store.insert('members', member);
-  return sendInvite(ctx, member);
-}
-
-// 폰 없이 포스만 쓰는 알바생. 이메일은 명세서를 받을 때만 있으면 된다.
-function addPosWorker(ctx, me, p) {
-  const email = p.email ? cleanEmail(p.email) : '';
-  needFreeEmail(ctx, email);
-  ctx.store.insert('members', { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'pos', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() });
-}
-
-function reinviteMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  need(worker.email, '이메일을 먼저 저장해 주세요.');
-  return sendInvite(ctx, worker);
-}
-
-function saveMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  const email = !p.email && worker.status === 'pos' ? '' : cleanEmail(p.email);
-  needFreeEmail(ctx, email, worker.id);
-  const wage = cleanWage(p);
-  const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
-  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), ...cleanHiredOn(p), name: cleanName(p.name), email, wages });
-}
-
-// 기록은 남기고 접속만 막는다
-function leaveMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  need(!ctx.store.all('punches').some((x) => x.memberId === worker.id), '포스에 퇴근을 안 찍은 기록이 있습니다. 달력에서 먼저 정리해 주세요.');
-  ctx.store.update('members', worker.id, { status: 'left' });
-  for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
-}
-
-function saveProfile(ctx, me, p) {
-  const email = cleanEmail(p.email);
-  needFreeEmail(ctx, email, me.id);
-  ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
 }
 
 // ── src/server/archive.js ──
@@ -1169,7 +1276,7 @@ function addShift(ctx, me, p) {
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   needNoOpenPunch(ctx, worker.id, shift, p.punchId);
-  const source = settlePunch(ctx, worker.id, shift, p.punchId);
+  const source = settlePunch(ctx, worker.id, shift, p.punchId) || (me.viaPos ? 'pos-owner' : '');
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, source, change: null });
 }
 
@@ -1348,52 +1455,9 @@ function scopeStore(store, storeId) {
   };
 }
 
-// ── src/server/pin.js ──
-// 포스에서 본인을 확인하는 PIN 4자리. 처음 쓸 때 본인이 정하고, 5번 틀리면 10분 동안 막는다.
-
-
-
-const MAX_TRIES = 5, REST = 10 * 60000;
-const hashPin = (ctx, id, pin) => ctx.hash(`${id}:${pin}`);
-function cleanPin(value) {
-  need(/^\d{4}$/.test(String(value ?? '')), 'PIN은 숫자 4자리입니다.');
-  return String(value);
-}
-
-// 맞으면 알바생을 돌려준다
-function checkPin(ctx, p) {
-  const worker = findWorker(ctx, p.id), pin = cleanPin(p.pin);
-  need(worker.status !== 'left', '퇴사한 알바생입니다.');
-  if (!worker.pinHash) {
-    need(p.first, 'PIN이 지워졌습니다. 새 PIN을 정해 주세요.');
-    ctx.store.update('members', worker.id, { pinHash: hashPin(ctx, worker.id, pin), pinTries: 0, pinLockedUntil: '' });
-    return worker;
-  }
-  const resting = worker.pinLockedUntil && Date.parse(worker.pinLockedUntil) > ctx.now();
-  need(!resting, 'PIN을 여러 번 틀렸습니다. 10분 뒤 다시 하거나 사장님께 PIN을 지워 달라고 하세요.');
-  const right = worker.pinHash === hashPin(ctx, worker.id, pin), tries = right ? 0 : worker.pinTries + 1, lock = tries >= MAX_TRIES;
-  if (!right || worker.pinTries) ctx.store.update('members', worker.id, { pinTries: lock ? 0 : tries, pinLockedUntil: lock ? new Date(ctx.now() + REST).toISOString() : '' });
-  need(right, lock ? 'PIN을 5번 틀려 10분 동안 쓸 수 없습니다.' : `PIN이 맞지 않습니다. ${MAX_TRIES - tries}번 더 틀리면 10분 동안 막힙니다.`);
-  return worker;
-}
-
-function changePin(ctx, p) {
-  const next = cleanPin(p.next), worker = checkPin(ctx, p);
-  ctx.store.update('members', worker.id, { pinHash: hashPin(ctx, worker.id, next) });
-}
-
-// 사장님이 지우면 다음에 포스에서 새로 정한다
-function clearPin(ctx, me, p) {
-  ctx.store.update('members', findWorker(ctx, p.id).id, { pinHash: '', pinTries: 0, pinLockedUntil: '' });
-}
-
-// 화면으로 보낼 때 PIN 정보는 있는지 없는지만 알려 준다
-function hidePin({ pinHash, pinTries, pinLockedUntil, ...member }) {
-  return { ...member, hasPin: Boolean(pinHash) };
-}
-
 // ── src/server/load.js ──
 // 고른 달과 앞 2달, 뒤 1달을 한 번에 보내 달력을 바로 넘길 수 있게 한다. 알바생에게는 본인 자료만 보낸다.
+
 
 
 
@@ -1406,11 +1470,12 @@ function loadMonth(ctx, me, p) {
   const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
+  const show = (m) => (me.viaPos ? hidePrivate(hidePin(m)) : hidePin(m));
   const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
-    me: hidePin(me), month, months, settings: readSettings(ctx),
-    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(hidePin),
-    devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
+    me: show(me), month, months, settings: readSettings(ctx),
+    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(show),
+    devices: ctx.store.all('devices').filter((d) => mine(d) && !me.viaPos && !isOwnerPos(d)).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
     edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
@@ -1423,6 +1488,7 @@ function loadMonth(ctx, me, p) {
 
 // ── src/server/pos.js ──
 // 포스 출퇴근: 누른 시각을 서버 시계로 기록한다. 포스에는 이름과 오늘 출퇴근만 보낸다.
+
 
 
 
@@ -1446,7 +1512,7 @@ function loadPos(ctx) {
       done: done.filter((s) => s.memberId === m.id).map(({ start, end }) => ({ start, end })).sort((a, b) => (a.start < b.start ? -1 : 1)),
     };
   });
-  return { storeName: readSettings(ctx).storeName, today, workers };
+  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), workers };
 }
 
 function clockIn(ctx, p) {
@@ -1471,7 +1537,7 @@ function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin };
+const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner };
 
 // ── src/server/api.js ──
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
@@ -1490,10 +1556,11 @@ const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin };
 
 
 
+
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
 const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
-const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, setOwnerPin, lockOwner, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
 
@@ -1516,7 +1583,7 @@ function handleRequest(ctx, request) {
     const me = memberByToken(ctx, token);
     if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
-    need(run, '사용할 수 없는 기능입니다.');
+    need(run && canUse(me, action), '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };
     const data = run(own, me, payload) ?? null;
     // 저장한 뒤의 새 자료를 같은 답에 실어 다시 묻지 않게 한다
@@ -1824,7 +1891,7 @@ function welcomeView() {
 const usesPos = () => Boolean(app.data.settings.posOn);
 const punchById = (id) => (app.data.punches || []).find((p) => p.id === id);
 
-const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 폰 퇴근' };
+const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 직접 퇴근', 'pos-owner': '포스에서 사장님 입력' };
 // 근무마다 어디서 적었는지. 포스를 쓰지 않는 매장에는 나오지 않는다.
 const sourceText = (s) => SOURCE[s.source] || (usesPos() ? '폰' : '');
 
@@ -1991,7 +2058,7 @@ function periodText() {
 const loading = '<section class="page"><p>불러오는 중입니다.</p></section>';
 
 // 급여를 보낼 때 바로 쓰는 계좌
-const bankRow = (m) => `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`;
+const bankRow = (m) => (isOnPos() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
 
 function settlementView() {
   if (!isLoaded()) return loading;
@@ -2152,7 +2219,13 @@ function posBlock() {
   if (!isReady() || !app.data.settings.posOn) return '';
   const list = app.data.devices.filter((d) => d.kind === 'pos');
   return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
-    <button class="big" data-do="makePosCode">포스 연결하기</button>`;
+    <button class="big" data-do="makePosCode">포스 연결하기</button>
+    <button class="big" data-do="openOwnerPin">${app.data.me.hasPin ? '점주 비밀번호 바꾸기' : '점주 비밀번호 정하기'}</button><p class="note">포스의 "점주 전용" 버튼을 열 때 씁니다.${app.data.me.hasPin ? '' : ' 아직 정하지 않아 열 수 없습니다.'}</p>`;
+}
+
+function openOwnerPinForm() {
+  const digits = 'type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" title="숫자 6자리" required';
+  openSheet('점주 비밀번호', `<form data-form="ownerPin">${field('pin', '숫자 6자리', digits, '알바생에게 알려 주지 마세요. 5번 틀리면 10분 동안 막힙니다.')}${field('again', '한 번 더', digits)}<button class="primary big">저장</button></form>`);
 }
 
 function openPosCode({ code }) {
@@ -2199,6 +2272,7 @@ function settingsView() {
 
 
 const OWNER_TABS = { calendar: ['달력', calendarView], settlement: ['정산', settlementView], people: ['알바생', peopleView], settings: ['설정', settingsView] };
+const POS_TABS = { calendar: OWNER_TABS.calendar, settlement: OWNER_TABS.settlement };
 const WORKER_TABS = { calendar: ['달력', calendarView], pay: ['급여', myPayView], info: ['내 정보', myInfoView] };
 
 const FORM_TABS = ['info', 'settings']; // 화면 안에 바로 적는 칸이 있는 곳
@@ -2208,12 +2282,12 @@ const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불�
 function screenHtml() {
   if (!app.session?.token) return welcomeView();
   if (!app.data) return waitingView('<h1>알바노트</h1>');
-  const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
+  const tabs = !isOwner() ? WORKER_TABS : isOnPos() ? POS_TABS : OWNER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
   // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
   const locked = app.data.fromPhone && FORM_TABS.includes(app.tab), page = tabs[app.tab][1]();
   const view = locked ? `<fieldset class="locked" disabled>${page}</fieldset>` : page;
-  return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
+  return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span>${isOnPos() ? '<button class="lock" data-do="lockOwner">잠그고 나가기</button>' : `<span>${esc(app.data.me.name)}</span>`}</div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
     <main>${view}</main>
     <nav>${Object.entries(tabs).map(([key, [label]]) => `<button data-do="tab" data-to="${key}" ${key === app.tab ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav>`;
@@ -2522,7 +2596,7 @@ function updateRecentTimes() {
 // punch: 포스에서 출근만 찍은 기록을 채울 때
 function openShiftForm(shift, draft, punch) {
   const workers = activeWorkers().filter(isHired);
-  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', `<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p>${isOnPos() ? '' : '<button class="primary big" data-do="openInvite">알바생 초대</button>'}`);
   const memberId = shift?.memberId || punch?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift || punch ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
   const s = draft || shift || (punch && { date: punch.date, start: punch.start, end: '', memo: '' }) || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
@@ -2611,6 +2685,8 @@ const ACTIONS = {
   },
   makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
   openPosWorker: openPosWorkerForm,
+  lockOwner: () => app.lock(),
+  openOwnerPin: openOwnerPinForm,
   clearPin: async (d) => {
     if (await askConfirm(`${esc(memberOf(d.id).name)} 님의 포스 PIN을 지울까요? 다음에 포스에서 새로 정합니다.`, '지우기') && await run(() => save('clearPin', { id: d.id }), 'PIN을 지웠습니다.')) closeSheet();
   },
@@ -2709,6 +2785,10 @@ const FORMS = {
     if (invite) openInviteResult(invite);
   },
   addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  ownerPin: async (v) => {
+    if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
+  },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
@@ -2771,7 +2851,9 @@ function listen() {
 
 
 
+
 const mails = [];
+const OWNER_PIN = '123456';
 const demoHash = (text) => { let a = 5381, b = 52711; for (const c of text) { a = (a * 33) ^ c.charCodeAt(0); b = (b * 31) ^ c.charCodeAt(0); } return `${a >>> 0}-${b >>> 0}`; };
 const demoId = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');
 
@@ -2782,34 +2864,44 @@ function startDemo() {
   const tokenFor = (id) => registerDevice(ctx, store.all('members').find((m) => m.id === id), '체험용 폰').token;
   const phones = { boss: { label: '사장님 폰', token: tokenFor('boss') }, w1: { label: '민지 폰', token: tokenFor('w1') }, fresh: { label: '새 폰', token: '' }, pos: { label: '포스', token: '' } };
   const posToken = connectPos(ctx, { code: issueCode(ctx, { id: 'boss', storeId: 'cafe' }, 'pos') }).token;
+  savePin(ctx, 'boss', OWNER_PIN);
   let current = 'boss';
 
   function drawBar() {
-    $('#demo').innerHTML = `<p>예시 자료로 만든 체험판입니다. 메일은 실제로 가지 않고, 새로 열면 처음으로 돌아갑니다.</p><div class="phones">${Object.entries(phones).map(([key, p]) => `<button data-phone="${key}" aria-pressed="${key === current}">${p.label}</button>`).join('')}</div><button data-mails>보낸 메일 ${mails.length}</button>`;
+    $('#demo').innerHTML = `<p>예시 자료로 만든 체험판입니다. 메일은 실제로 가지 않고, 새로 열면 처음으로 돌아갑니다.${current === 'pos' ? ` 점주 비밀번호는 ${OWNER_PIN}입니다.` : ''}</p><div class="phones">${Object.entries(phones).map(([key, p]) => `<button data-phone="${key}" aria-pressed="${key === current}">${p.label}</button>`).join('')}</div><button data-mails>보낸 메일 ${mails.length}</button>`;
   }
   // 포스는 폰 화면 대신 매장 화면을 보여 준다
   let pos = null;
   function showPos() {
-    pos ||= createPos({ root: $('#pos'), send: app.send, token: posToken });
+    pos ||= createPos({ root: $('#pos'), send: app.send, token: posToken, openOwner: showOwner });
     pos.load();
     drawBar();
+  }
+  // 점주 비밀번호를 넣으면 같은 포스에 사장님 화면을 연다
+  function showOwner(token) {
+    phones.pos.token = token;
+    $('#pos').hidden = true; $('#app').hidden = false;
+    openAs('pos');
+  }
+  function openAs(key) {
+    setSaved(null);
+    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
+    drawBar(); render();
+    if (app.session.token) run(refresh, '', '');
   }
   function showPhone(key) {
     current = key;
     closeSheet();
     $('#pos').hidden = key !== 'pos'; $('#app').hidden = key === 'pos';
     if (key === 'pos') return showPos();
-    setSaved(null);
-    Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
-    drawBar(); render();
-    if (app.session.token) run(refresh, '', '');
+    openAs(key);
   }
   $('#demo').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (b?.dataset.phone) showPhone(b.dataset.phone);
     else if (b) openSheet('보낸 메일', mails.map((m) => `<article class="mail"><strong>${esc(m.subject)}</strong><small>받는 사람 ${esc(m.to)}</small><div class="slip">${m.html}</div></article>`).join('') || '<p>아직 보낸 메일이 없습니다. 체험판에서는 실제로 발송되지 않습니다.</p>');
   });
-  Object.assign(app, { demo: true, demoSignupCode: issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'), month: todayText().slice(0, 7) });
+  Object.assign(app, { demo: true, lock: () => showPhone('pos'), demoSignupCode: issueCode(ctx, { id: 'operator', storeId: '' }, 'signup'), month: todayText().slice(0, 7) });
   app.saveSession = (session) => { app.session = session; phones[current].token = session.token; };
   app.send = async (request) => JSON.parse(JSON.stringify(handleRequest(ctx, JSON.parse(JSON.stringify(request)))));
   listen();

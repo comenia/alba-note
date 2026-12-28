@@ -1,5 +1,5 @@
 // 근무 입력·수정 창
-import { app, isOwner, activeWorkers, memberOf, isHired, visibleShifts, todayText } from '../state.js';
+import { app, isOnPos, isOwner, activeWorkers, memberOf, isHired, visibleShifts, todayText } from '../state.js';
 import { openSheet, field, select, val, $ } from '../ui.js';
 import { timeField } from '../time-input.js';
 import { formatMinutes, readTime } from '../../core/time.js';
@@ -28,7 +28,7 @@ export function updateRecentTimes() {
 // punch: 포스에서 출근만 찍은 기록을 채울 때
 export function openShiftForm(shift, draft, punch) {
   const workers = activeWorkers().filter(isHired);
-  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', `<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p>${isOnPos() ? '' : '<button class="primary big" data-do="openInvite">알바생 초대</button>'}`);
   const memberId = shift?.memberId || punch?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift || punch ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
   const s = draft || shift || (punch && { date: punch.date, start: punch.start, end: '', memo: '' }) || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };

@@ -1,19 +1,17 @@
 // 매장 포스에서 여는 출퇴근 화면 시작
-import { SERVER_ID } from '../config.js';
+import { sendToServer } from '../web/send.js';
 import { createPos } from './pos-app.js';
 
 const KEY = 'alba-note-pos';
 const MINUTE = 60000;
 
-async function sendFromPos(request) {
-  try {
-    return await (await fetch(`https://script.google.com/macros/s/${SERVER_ID}/exec`, { method: 'POST', body: JSON.stringify(request) })).json();
-  } catch { return { ok: false, error: '서버에 연결하지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.' }; }
-}
+// 연결 문제도 화면에 보여 줄 답으로 바꾼다
+const sendFromPos = (request) => sendToServer(request).catch((error) => ({ ok: false, error: `${error.message} 기록되지 않았을 수 있으니 다시 눌러 주세요.` }));
 
 const screen = createPos({
   root: document.querySelector('#pos'), send: sendFromPos, token: localStorage.getItem(KEY) || '',
   saveToken: (token) => { if (token) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY); },
+  openOwner: (token) => { sessionStorage.setItem('alba-note-owner', token); location.href = 'owner.html'; },
 });
 
 setInterval(screen.tick, 1000);

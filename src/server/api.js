@@ -12,12 +12,13 @@ import { loadMonth } from './load.js';
 import { removePunch } from './punches.js';
 import { clearPin } from './pin.js';
 import { connectPos, makePosCode, storeByPosToken } from './pos-devices.js';
+import { canUse, lockOwner, setOwnerPin } from './owner-pos.js';
 import { loadPos, POS_ACTIONS } from './pos.js';
 
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
 const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
-const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, setOwnerPin, lockOwner, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
 
@@ -40,7 +41,7 @@ export function handleRequest(ctx, request) {
     const me = memberByToken(ctx, token);
     if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
-    need(run, '사용할 수 없는 기능입니다.');
+    need(run && canUse(me, action), '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };
     const data = run(own, me, payload) ?? null;
     // 저장한 뒤의 새 자료를 같은 답에 실어 다시 묻지 않게 한다

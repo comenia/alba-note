@@ -60,6 +60,10 @@ export const FORMS = {
     if (invite) openInviteResult(invite);
   },
   addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  ownerPin: async (v) => {
+    if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
+  },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),

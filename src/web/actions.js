@@ -12,7 +12,7 @@ import { answerNow, cancelNow, deleteNow, isAsked, isDirect, removePunchNow } fr
 import { openShiftForm, updateShiftHint } from './views/shift-form.js';
 import { openMonthLog, openShiftLog } from './views/edit-log.js';
 import { punchById } from './views/punches.js';
-import { openPosCode } from './views/pos-settings.js';
+import { openOwnerPinForm, openPosCode } from './views/pos-settings.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteForm, openInviteResult, openMemberForm, openPosWorkerForm } from './views/people.js';
 
@@ -70,6 +70,8 @@ export const ACTIONS = {
   },
   makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
   openPosWorker: openPosWorkerForm,
+  lockOwner: () => app.lock(),
+  openOwnerPin: openOwnerPinForm,
   clearPin: async (d) => {
     if (await askConfirm(`${esc(memberOf(d.id).name)} 님의 포스 PIN을 지울까요? 다음에 포스에서 새로 정합니다.`, '지우기') && await run(() => save('clearPin', { id: d.id }), 'PIN을 지웠습니다.')) closeSheet();
   },

@@ -7,7 +7,7 @@ import { isMissingOut } from '../../core/punch.js';
 export const usesPos = () => Boolean(app.data.settings.posOn);
 export const punchById = (id) => (app.data.punches || []).find((p) => p.id === id);
 
-const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 폰 퇴근' };
+const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 직접 퇴근', 'pos-owner': '포스에서 사장님 입력' };
 // 근무마다 어디서 적었는지. 포스를 쓰지 않는 매장에는 나오지 않는다.
 export const sourceText = (s) => SOURCE[s.source] || (usesPos() ? '폰' : '');
 

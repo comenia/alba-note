@@ -26,6 +26,7 @@ writeFileSync('docs/rates.json', JSON.stringify({ years: RATES_BY_YEAR, pensionL
 const posCss = read('src/pos/pos.css').trim(), posJs = bundle('src/pos/start-pos.js');
 const posVersion = createHash('sha256').update(posCss + posJs).digest('hex').slice(0, 12);
 writeFileSync('docs/pos.html', Object.entries({ VERSION: posVersion, CSS: posCss, JS: posJs }).reduce((html, [key, value]) => html.replace(`{{${key}}}`, () => value), read('src/pos/pos-page.html')));
+writeFileSync('docs/owner.html', page('알바노트 점주 전용', '<meta name="robots" content="noindex"><link rel="icon" href="icon-192.png">', '', bundle('src/web/start-owner.js')));
 cpSync('src/web/assets', 'docs', { recursive: true });
 writeFileSync('dist/demo.html', page('알바노트 체험판', `<style>\n${posCss}\n</style>`, '<div id="demo"></div><div id="pos" hidden></div>', bundle('src/web/start-demo.js')));
 console.log('dist 만들기 완료');

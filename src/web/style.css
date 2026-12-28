@@ -73,3 +73,4 @@ dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{backgroun
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 .punches{padding:4px 16px}.punches li{display:flex;align-items:center;gap:10px;padding:8px 0}.punches span{flex:1}.punches small{display:block}.punches button{font-size:14px;flex:none}.punches .missing{background:light-dark(#fff4dc,#3a2c10);margin:0 -16px;padding:8px 16px}
 .pos-address{font-weight:700;font-size:18px;word-break:break-all}.pos-code{font-size:40px;font-weight:800;letter-spacing:2px;color:var(--navy);text-align:center;font-variant-numeric:tabular-nums}
+.bar .lock{min-height:44px;background:#ffffff26;color:var(--on-navy)}

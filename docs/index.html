@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#24407a">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="알바노트">
 <link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
-<meta name="app-version" content="40a2b57935f4">
+<meta name="app-version" content="063eabce8a50">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 /* 색: 이디야 매장의 짙은 파랑을 중심으로 흰 바탕을 쓴다 */
@@ -86,6 +86,7 @@ dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{backgroun
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 .punches{padding:4px 16px}.punches li{display:flex;align-items:center;gap:10px;padding:8px 0}.punches span{flex:1}.punches small{display:block}.punches button{font-size:14px;flex:none}.punches .missing{background:light-dark(#fff4dc,#3a2c10);margin:0 -16px;padding:8px 16px}
 .pos-address{font-weight:700;font-size:18px;word-break:break-all}.pos-code{font-size:40px;font-weight:800;letter-spacing:2px;color:var(--navy);text-align:center;font-variant-numeric:tabular-nums}
+.bar .lock{min-height:44px;background:#ffffff26;color:var(--on-navy)}
 </style>
 </head>
 <body>
@@ -428,11 +429,13 @@ function computePay({ member, shifts, holidayWeeks = [], adjustments = [], setti
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 
 
-const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false };
+const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false, lock: null };
 
 function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// 포스의 점주 전용 화면인지. 연락처와 계좌가 없고 근무와 정산만 있다.
+const isOnPos = () => Boolean(app.data.me.viaPos);
 const isOwner = () => app.data.me.role === 'owner';
 const memberOf = (id) => app.data.members.find((m) => m.id === id);
 const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;
@@ -463,6 +466,19 @@ const shiftsOn = (date) => visibleShifts().filter((s) => s.date === date).sort((
 // 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
 const SERVER_ID = 'AKfycbzF6B2a_1fhrWsQMccoU--Cm35azzhse-FwAJMlnMPQsLj9EsyL6INOYA-37Z1bjzdo'; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
 const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
+
+// ── src/web/send.js ──
+// 구글 서버로 요청 보내기
+
+
+async function sendToServer(request) {
+  if (!SERVER_ID) throw new Error('아직 서버가 연결되지 않은 앱입니다.');
+  let text;
+  try {
+    text = await (await fetch(`https://script.google.com/macros/s/${SERVER_ID}/exec`, { method: 'POST', body: JSON.stringify(request) })).text();
+  } catch { throw new Error('인터넷 연결을 확인해 주세요.'); }
+  try { return JSON.parse(text); } catch { throw new Error('서버가 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요.'); }
+}
 
 // ── src/web/links.js ──
 // 초대 링크 읽기와 어떤 폰·브라우저인지 알아내기
@@ -745,7 +761,7 @@ const isMissingOut = (punch, now) => now - Date.parse(punch.at) > LONGEST;
 const usesPos = () => Boolean(app.data.settings.posOn);
 const punchById = (id) => (app.data.punches || []).find((p) => p.id === id);
 
-const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 폰 퇴근' };
+const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 직접 퇴근', 'pos-owner': '포스에서 사장님 입력' };
 // 근무마다 어디서 적었는지. 포스를 쓰지 않는 매장에는 나오지 않는다.
 const sourceText = (s) => SOURCE[s.source] || (usesPos() ? '폰' : '');
 
@@ -952,7 +968,7 @@ function periodText() {
 const loading = '<section class="page"><p>불러오는 중입니다.</p></section>';
 
 // 급여를 보낼 때 바로 쓰는 계좌
-const bankRow = (m) => `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`;
+const bankRow = (m) => (isOnPos() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
 
 function settlementView() {
   if (!isLoaded()) return loading;
@@ -1113,7 +1129,13 @@ function posBlock() {
   if (!isReady() || !app.data.settings.posOn) return '';
   const list = app.data.devices.filter((d) => d.kind === 'pos');
   return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
-    <button class="big" data-do="makePosCode">포스 연결하기</button>`;
+    <button class="big" data-do="makePosCode">포스 연결하기</button>
+    <button class="big" data-do="openOwnerPin">${app.data.me.hasPin ? '점주 비밀번호 바꾸기' : '점주 비밀번호 정하기'}</button><p class="note">포스의 "점주 전용" 버튼을 열 때 씁니다.${app.data.me.hasPin ? '' : ' 아직 정하지 않아 열 수 없습니다.'}</p>`;
+}
+
+function openOwnerPinForm() {
+  const digits = 'type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" title="숫자 6자리" required';
+  openSheet('점주 비밀번호', `<form data-form="ownerPin">${field('pin', '숫자 6자리', digits, '알바생에게 알려 주지 마세요. 5번 틀리면 10분 동안 막힙니다.')}${field('again', '한 번 더', digits)}<button class="primary big">저장</button></form>`);
 }
 
 function openPosCode({ code }) {
@@ -1160,6 +1182,7 @@ function settingsView() {
 
 
 const OWNER_TABS = { calendar: ['달력', calendarView], settlement: ['정산', settlementView], people: ['알바생', peopleView], settings: ['설정', settingsView] };
+const POS_TABS = { calendar: OWNER_TABS.calendar, settlement: OWNER_TABS.settlement };
 const WORKER_TABS = { calendar: ['달력', calendarView], pay: ['급여', myPayView], info: ['내 정보', myInfoView] };
 
 const FORM_TABS = ['info', 'settings']; // 화면 안에 바로 적는 칸이 있는 곳
@@ -1169,12 +1192,12 @@ const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불�
 function screenHtml() {
   if (!app.session?.token) return welcomeView();
   if (!app.data) return waitingView('<h1>알바노트</h1>');
-  const tabs = isOwner() ? OWNER_TABS : WORKER_TABS;
+  const tabs = !isOwner() ? WORKER_TABS : isOnPos() ? POS_TABS : OWNER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
   // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
   const locked = app.data.fromPhone && FORM_TABS.includes(app.tab), page = tabs[app.tab][1]();
   const view = locked ? `<fieldset class="locked" disabled>${page}</fieldset>` : page;
-  return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span><span>${esc(app.data.me.name)}</span></div>
+  return `<header class="top"><div class="bar"><span>${esc(app.data.settings.storeName)}</span>${isOnPos() ? '<button class="lock" data-do="lockOwner">잠그고 나가기</button>' : `<span>${esc(app.data.me.name)}</span>`}</div>
     <div class="month"><button data-do="moveMonth" data-by="-1" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${formatMonth(app.month)}</h1><button data-do="moveMonth" data-by="1" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></header>
     <main>${view}</main>
     <nav>${Object.entries(tabs).map(([key, [label]]) => `<button data-do="tab" data-to="${key}" ${key === app.tab ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav>`;
@@ -1483,7 +1506,7 @@ function updateRecentTimes() {
 // punch: 포스에서 출근만 찍은 기록을 채울 때
 function openShiftForm(shift, draft, punch) {
   const workers = activeWorkers().filter(isHired);
-  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', `<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p>${isOnPos() ? '' : '<button class="primary big" data-do="openInvite">알바생 초대</button>'}`);
   const memberId = shift?.memberId || punch?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift || punch ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
   const s = draft || shift || (punch && { date: punch.date, start: punch.start, end: '', memo: '' }) || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
@@ -1572,6 +1595,8 @@ const ACTIONS = {
   },
   makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
   openPosWorker: openPosWorkerForm,
+  lockOwner: () => app.lock(),
+  openOwnerPin: openOwnerPinForm,
   clearPin: async (d) => {
     if (await askConfirm(`${esc(memberOf(d.id).name)} 님의 포스 PIN을 지울까요? 다음에 포스에서 새로 정합니다.`, '지우기') && await run(() => save('clearPin', { id: d.id }), 'PIN을 지웠습니다.')) closeSheet();
   },
@@ -1670,6 +1695,10 @@ const FORMS = {
     if (invite) openInviteResult(invite);
   },
   addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
+  ownerPin: async (v) => {
+    if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
+    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
+  },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
@@ -1818,15 +1847,6 @@ function readCopy() {
 
 
 const SAVED = 'alba-note';
-
-async function sendToServer(request) {
-  if (!SERVER_ID) throw new Error('아직 서버가 연결되지 않은 앱입니다.');
-  let text;
-  try {
-    text = await (await fetch(`https://script.google.com/macros/s/${SERVER_ID}/exec`, { method: 'POST', body: JSON.stringify(request) })).text();
-  } catch { throw new Error('인터넷 연결을 확인해 주세요.'); }
-  try { return JSON.parse(text); } catch { throw new Error('서버가 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요.'); }
-}
 
 function startLive() {
   const code = inviteCodeIn(location.hash), moveCode = moveCodeIn(location.hash);

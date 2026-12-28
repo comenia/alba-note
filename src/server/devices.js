@@ -1,6 +1,7 @@
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
 import { esc } from '../core/html.js';
 import { cleanEmail, cleanName, cleanProfile, cleanText, need } from './validate.js';
+import { closeOwnerPos, isExpired, isOwnerPos } from './owner-pos.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
@@ -27,7 +28,7 @@ const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
 
 // alone: 폰을 바꾼 알바생은 새 폰만 남기고 이전 연결을 모두 끊는다
 export function registerDevice(ctx, member, label, alone = false) {
-  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
+  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id && !d.kind);
   const keep = alone ? 0 : MAX_DEVICES - 1;
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
   const token = ctx.newId() + ctx.newId();
@@ -38,9 +39,9 @@ export function registerDevice(ctx, member, label, alone = false) {
 export function memberByToken(ctx, token) {
   if (!token) return null;
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash);
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -140,4 +141,5 @@ export function disconnectDevice(ctx, me, p) {
   const device = ctx.store.all('devices').find((d) => d.id === p.id);
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   ctx.store.remove('devices', device.id);
+  if (device.kind === 'pos') closeOwnerPos(ctx);
 }

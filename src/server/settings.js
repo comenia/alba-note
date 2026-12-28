@@ -1,5 +1,6 @@
 // 매장 설정 읽기와 저장
 import { ratesFor } from '../core/pay-rates.js';
+import { closeOwnerPos } from './owner-pos.js';
 import { cleanInt, cleanName, need } from './validate.js';
 
 export function readSettings(ctx) {
@@ -20,6 +21,7 @@ function cleanRates(input) {
 }
 
 export function saveSettings(ctx, me, p) {
+  if (p.posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),

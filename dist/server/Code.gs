@@ -376,8 +376,294 @@ function cleanShift(p) {
   return shift;
 }
 
+// ── src/core/pay-rates.js ──
+// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 정부 고시를 확인해 여기에 한 줄 추가한다.
+// 빌드하면 docs/rates.json으로도 나가고, 구글 서버가 매달 그 파일을 읽어 가므로 서버 코드를 바꾸지 않아도 된다.
+// 2027 최저임금 10,700원은 2026-08-05 확정 고시.
+// 2027 고용보험은 1.0% 인상안이 아직 공포 전이라 0.9%로 둔다(2026-12-27 확인).
+const RATES_BY_YEAR = {
+  2026: { minWage: 10320, pension: 4.75, health: 3.595, care: 13.14, employment: 0.9 },
+  2027: { minWage: 10700, pension: 5.0, health: 3.595, care: 13.9, employment: 0.9 },
+};
+
+// 국민연금 기준소득월액 하한·상한 (적용 시작 월 순서)
+const PENSION_LIMITS = [
+  { from: '2025-07', min: 400000, max: 6370000 },
+  { from: '2026-07', min: 410000, max: 6590000 },
+];
+
+// 서버가 받아 온 요율을 더한다. 모양이 이상하거나 최저임금이 전해보다 낮거나 30% 넘게 오른 해부터는 쓰지 않는다.
+function addOfficialRates({ years = {}, pensionLimits = [] } = {}) {
+  for (const year of Object.keys(years).map(Number).sort((a, b) => a - b)) {
+    const next = years[year], before = RATES_BY_YEAR[year - 1];
+    if (!before) continue;
+    const percentsOk = ['pension', 'health', 'care', 'employment'].every((k) => typeof next[k] === 'number' && next[k] >= 0 && next[k] < 30);
+    if (!percentsOk || !Number.isInteger(next.minWage) || next.minWage < before.minWage || next.minWage > before.minWage * 1.3) return;
+    RATES_BY_YEAR[year] = next;
+  }
+  for (const l of pensionLimits) if (/^\d{4}-\d{2}$/.test(l.from) && l.min > 0 && l.max > l.min && !PENSION_LIMITS.some((p) => p.from >= l.from)) PENSION_LIMITS.push(l);
+}
+
+// 그해 최저임금. 고시를 확인하지 못했고 사장님도 적지 않은 해는 0
+function minWageOf(year, overrides = {}) {
+  return Math.max(RATES_BY_YEAR[year]?.minWage || 0, overrides?.[year]?.minWage || 0);
+}
+
+function ratesFor(year, overrides = {}) {
+  const years = Object.keys(RATES_BY_YEAR).map(Number);
+  const nearest = Math.max(Math.min(...years), Math.min(Number(year), Math.max(...years)));
+  return { ...RATES_BY_YEAR[nearest], ...(overrides[year] || {}) };
+}
+
+function pensionBase(pay, month) {
+  const limit = PENSION_LIMITS.filter((l) => l.from <= month).pop() || PENSION_LIMITS[0];
+  return Math.min(limit.max, Math.max(limit.min, Math.floor(pay / 1000) * 1000));
+}
+
+// ── src/core/deductions.js ──
+// 공제 방식별 공제 항목 계산 (원 단위, 10원 미만 버림)
+
+
+const DEDUCTION_TYPES = {
+  none: '공제 없음',
+  biz33: '3.3% 공제',
+  employment: '고용보험만',
+  insured: '4대보험',
+};
+
+// 요율을 정수로 바꿔 곱해 소수 오차를 막는다
+function percentOf(amount, percent) {
+  return Math.floor((amount * Math.round(percent * 10000)) / 1000000 / 10) * 10;
+}
+
+function deductionsFor(type, pay, month, overrides) {
+  if (pay <= 0) return [];
+  const rate = ratesFor(month.slice(0, 4), overrides);
+  const line = (label, amount, how) => ({ label, amount, how });
+
+  if (type === 'biz33') {
+    const income = percentOf(pay, 3);
+    return [line('소득세', income, '지급액의 3%'), line('지방소득세', percentOf(income, 10), '소득세의 10%')];
+  }
+  const employment = line('고용보험', percentOf(pay, rate.employment), `지급액의 ${rate.employment}%`);
+  if (type === 'employment') return [employment];
+  if (type === 'insured') {
+    const health = percentOf(pay, rate.health);
+    return [
+      line('국민연금', percentOf(pensionBase(pay, month), rate.pension), `기준소득월액의 ${rate.pension}%`),
+      line('건강보험', health, `지급액의 ${rate.health}%`),
+      line('장기요양보험', percentOf(health, rate.care), `건강보험료의 ${rate.care}%`),
+      employment,
+    ];
+  }
+  return [];
+}
+
+// ── src/server/settings.js ──
+// 매장 설정 읽기와 저장
+
+
+
+
+function readSettings(ctx) {
+  const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
+  return { ...settings, rates: settings.rates || {} };
+}
+
+function cleanRates(input) {
+  const values = {};
+  for (const key of ['minWage', 'pension', 'health', 'care', 'employment']) {
+    const n = Number(input[key]);
+    need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
+    values[key] = n;
+  }
+  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
+  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
+  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
+}
+
+function saveSettings(ctx, me, p) {
+  if (p.posOn === false) closeOwnerPos(ctx);
+  ctx.store.update('stores', ctx.storeId, {
+    storeName: cleanName(p.storeName),
+    fiveOrMore: Boolean(p.fiveOrMore),
+    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
+    payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
+    rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
+  });
+}
+
+// ── src/server/members.js ──
+// 알바생 초대와 정보 수정
+
+
+
+
+
+
+function findWorker(ctx, id) {
+  const worker = ctx.store.all('members').find((m) => m.id === id && m.role === 'worker');
+  need(worker, '알바생을 찾을 수 없습니다.');
+  return worker;
+}
+
+function cleanWorkTerms(p) {
+  need(p.deduction in DEDUCTION_TYPES, '공제 방식을 골라 주세요.');
+  return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
+}
+function needFreeEmail(ctx, email, exceptId) {
+  need(!email || !ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
+}
+const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
+const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
+
+function sendInvite(ctx, member) {
+  const code = issueCode(ctx, { ...member, storeId: ctx.storeId }, 'invite');
+  const link = `${ctx.appUrl}#c=${code}`;
+  const store = readSettings(ctx).storeName;
+  let mailed = true;
+  try {
+    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
+  } catch (error) { mailed = false; }
+  return { link, code, mailed };
+}
+
+function inviteMember(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email);
+  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() };
+  ctx.store.insert('members', member);
+  return sendInvite(ctx, member);
+}
+
+// 폰 없이 포스만 쓰는 알바생. 이메일은 명세서를 받을 때만 있으면 된다.
+function addPosWorker(ctx, me, p) {
+  const email = p.email ? cleanEmail(p.email) : '';
+  needFreeEmail(ctx, email);
+  ctx.store.insert('members', { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'pos', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() });
+}
+
+function reinviteMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  need(worker.email, '이메일을 먼저 저장해 주세요.');
+  return sendInvite(ctx, worker);
+}
+
+function saveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  const email = !p.email && worker.status === 'pos' ? '' : cleanEmail(p.email);
+  needFreeEmail(ctx, email, worker.id);
+  const wage = cleanWage(p);
+  const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
+  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), ...cleanHiredOn(p), name: cleanName(p.name), email, wages });
+}
+
+// 기록은 남기고 접속만 막는다
+function leaveMember(ctx, me, p) {
+  const worker = findWorker(ctx, p.id);
+  need(!ctx.store.all('punches').some((x) => x.memberId === worker.id), '포스에 퇴근을 안 찍은 기록이 있습니다. 달력에서 먼저 정리해 주세요.');
+  ctx.store.update('members', worker.id, { status: 'left' });
+  for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
+}
+
+function saveProfile(ctx, me, p) {
+  const email = cleanEmail(p.email);
+  needFreeEmail(ctx, email, me.id);
+  ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
+}
+
+// ── src/server/pin.js ──
+// 포스에서 본인을 확인하는 PIN 4자리. 처음 쓸 때 본인이 정하고, 5번 틀리면 10분 동안 막는다.
+
+
+
+const MAX_TRIES = 5, REST = 10 * 60000;
+const hashPin = (ctx, id, pin) => ctx.hash(`${id}:${pin}`);
+const isDigits = (value, count) => new RegExp(`^\\d{${count}}$`).test(String(value ?? ''));
+function savePin(ctx, id, pin) {
+  ctx.store.update('members', id, { pinHash: hashPin(ctx, id, pin), pinTries: 0, pinLockedUntil: '' });
+}
+
+// 틀리면 멈춘다. help는 막혔을 때 다른 방법을 알려 주는 문장이다.
+function verifyPin(ctx, member, pin, help) {
+  const resting = member.pinLockedUntil && Date.parse(member.pinLockedUntil) > ctx.now();
+  need(!resting, `여러 번 틀렸습니다. 10분 뒤 다시 하거나 ${help}`);
+  const right = member.pinHash === hashPin(ctx, member.id, pin), tries = right ? 0 : member.pinTries + 1, lock = tries >= MAX_TRIES;
+  if (!right || member.pinTries) ctx.store.update('members', member.id, { pinTries: lock ? 0 : tries, pinLockedUntil: lock ? new Date(ctx.now() + REST).toISOString() : '' });
+  need(right, lock ? '5번 틀려 10분 동안 쓸 수 없습니다.' : `번호가 맞지 않습니다. ${MAX_TRIES - tries}번 더 틀리면 10분 동안 막힙니다.`);
+}
+
+// 알바생 PIN이 맞으면 그 사람을 돌려준다. 정한 PIN이 없으면 지금 것으로 정한다.
+function checkPin(ctx, p) {
+  const worker = findWorker(ctx, p.id);
+  need(isDigits(p.pin, 4), 'PIN은 숫자 4자리입니다.');
+  need(worker.status !== 'left', '퇴사한 알바생입니다.');
+  if (worker.pinHash) verifyPin(ctx, worker, p.pin, '사장님께 PIN을 지워 달라고 하세요.');
+  else { need(p.first, 'PIN이 지워졌습니다. 새 PIN을 정해 주세요.'); savePin(ctx, worker.id, p.pin); }
+  return worker;
+}
+
+function changePin(ctx, p) {
+  need(isDigits(p.next, 4), 'PIN은 숫자 4자리입니다.');
+  savePin(ctx, checkPin(ctx, p).id, p.next);
+}
+
+// 사장님이 지우면 다음에 포스에서 새로 정한다
+function clearPin(ctx, me, p) {
+  ctx.store.update('members', findWorker(ctx, p.id).id, { pinHash: '', pinTries: 0, pinLockedUntil: '' });
+}
+
+// 화면으로 보낼 때 PIN 정보는 있는지 없는지만 알려 준다
+function hidePin({ pinHash, pinTries, pinLockedUntil, ...member }) {
+  return { ...member, hasPin: Boolean(pinHash) };
+}
+
+// ── src/server/owner-pos.js ──
+// 포스의 "점주 전용": 비밀번호를 넣으면 1시간짜리 열쇠를 주고, 근무와 정산만 할 수 있게 한다.
+// 포스는 알바생도 쓰는 기기라 연락처와 계좌는 보내지 않고, 알바생 정보와 설정은 폰에서만 바꾼다.
+
+
+
+const KIND = 'pos-owner', LIFE = 3600000;
+const ALLOWED = ['loadMonth', 'addShift', 'requestEdit', 'requestDelete', 'answerChange', 'cancelChange', 'removePunch', 'setHolidayWeek', 'addAdjustment', 'removeAdjustment', 'sendPayslips', 'lockOwner'];
+const ownerOf = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
+
+const isOwnerPos = (device) => device.kind === KIND;
+const isExpired = (ctx, device) => isOwnerPos(device) && Date.parse(device.createdAt) + LIFE < ctx.now();
+const canUse = (me, action) => !me.viaPos || ALLOWED.includes(action);
+const hasOwnerPin = (ctx) => Boolean(ownerOf(ctx)?.pinHash);
+
+// 사장님 폰에서만 정한다
+function setOwnerPin(ctx, me, p) {
+  need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
+  closeOwnerPos(ctx);
+  savePin(ctx, me.id, p.pin);
+}
+
+function openOwner(ctx, p) {
+  const owner = ownerOf(ctx);
+  need(owner?.pinHash, '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요.');
+  need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
+  verifyPin(ctx, owner, p.pin, '사장님 폰에서 비밀번호를 새로 정하세요.');
+  closeOwnerPos(ctx);
+  const token = ctx.newId() + ctx.newId();
+  ctx.store.insert('devices', { id: ctx.newId(), memberId: owner.id, kind: KIND, label: '포스 점주 화면', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
+  return { token };
+}
+
+// 매장의 점주 화면을 모두 잠근다
+function closeOwnerPos(ctx) {
+  for (const d of ctx.store.all('devices')) if (isOwnerPos(d)) ctx.store.remove('devices', d.id);
+}
+function lockOwner(ctx, me) {
+  if (me.viaPos) ctx.store.remove('devices', me.deviceId);
+}
+
+const hidePrivate = ({ phone, birth, bank, ...member }) => member;
+
 // ── src/server/devices.js ──
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
+
 
 
 
@@ -406,7 +692,7 @@ const isLive = (ctx, code) => Date.parse(code.expiresAt) > ctx.now();
 
 // alone: 폰을 바꾼 알바생은 새 폰만 남기고 이전 연결을 모두 끊는다
 function registerDevice(ctx, member, label, alone = false) {
-  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id);
+  const mine = ctx.store.all('devices').filter((d) => d.memberId === member.id && !d.kind);
   const keep = alone ? 0 : MAX_DEVICES - 1;
   for (const old of mine.slice(0, Math.max(0, mine.length - keep))) ctx.store.remove('devices', old.id);
   const token = ctx.newId() + ctx.newId();
@@ -417,9 +703,9 @@ function registerDevice(ctx, member, label, alone = false) {
 function memberByToken(ctx, token) {
   if (!token) return null;
   const tokenHash = ctx.hash(String(token));
-  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash);
+  const device = ctx.store.all('devices').find((d) => d.tokenHash === tokenHash && !isExpired(ctx, d));
   const member = device && ctx.store.all('members').find((m) => m.id === device.memberId && m.status !== 'left');
-  return member ? { ...member, deviceId: device.id } : null;
+  return member ? { ...member, deviceId: device.id, viaPos: isOwnerPos(device) } : null;
 }
 
 // 코드를 다른 칸에 넣었을 때의 안내
@@ -519,206 +805,13 @@ function disconnectDevice(ctx, me, p) {
   const device = ctx.store.all('devices').find((d) => d.id === p.id);
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
   ctx.store.remove('devices', device.id);
-}
-
-// ── src/core/pay-rates.js ──
-// 해마다 바뀌는 최저임금과 근로자 부담 보험 요율. 새해에는 정부 고시를 확인해 여기에 한 줄 추가한다.
-// 빌드하면 docs/rates.json으로도 나가고, 구글 서버가 매달 그 파일을 읽어 가므로 서버 코드를 바꾸지 않아도 된다.
-// 2027 최저임금 10,700원은 2026-08-05 확정 고시.
-// 2027 고용보험은 1.0% 인상안이 아직 공포 전이라 0.9%로 둔다(2026-12-27 확인).
-const RATES_BY_YEAR = {
-  2026: { minWage: 10320, pension: 4.75, health: 3.595, care: 13.14, employment: 0.9 },
-  2027: { minWage: 10700, pension: 5.0, health: 3.595, care: 13.9, employment: 0.9 },
-};
-
-// 국민연금 기준소득월액 하한·상한 (적용 시작 월 순서)
-const PENSION_LIMITS = [
-  { from: '2025-07', min: 400000, max: 6370000 },
-  { from: '2026-07', min: 410000, max: 6590000 },
-];
-
-// 서버가 받아 온 요율을 더한다. 모양이 이상하거나 최저임금이 전해보다 낮거나 30% 넘게 오른 해부터는 쓰지 않는다.
-function addOfficialRates({ years = {}, pensionLimits = [] } = {}) {
-  for (const year of Object.keys(years).map(Number).sort((a, b) => a - b)) {
-    const next = years[year], before = RATES_BY_YEAR[year - 1];
-    if (!before) continue;
-    const percentsOk = ['pension', 'health', 'care', 'employment'].every((k) => typeof next[k] === 'number' && next[k] >= 0 && next[k] < 30);
-    if (!percentsOk || !Number.isInteger(next.minWage) || next.minWage < before.minWage || next.minWage > before.minWage * 1.3) return;
-    RATES_BY_YEAR[year] = next;
-  }
-  for (const l of pensionLimits) if (/^\d{4}-\d{2}$/.test(l.from) && l.min > 0 && l.max > l.min && !PENSION_LIMITS.some((p) => p.from >= l.from)) PENSION_LIMITS.push(l);
-}
-
-// 그해 최저임금. 고시를 확인하지 못했고 사장님도 적지 않은 해는 0
-function minWageOf(year, overrides = {}) {
-  return Math.max(RATES_BY_YEAR[year]?.minWage || 0, overrides?.[year]?.minWage || 0);
-}
-
-function ratesFor(year, overrides = {}) {
-  const years = Object.keys(RATES_BY_YEAR).map(Number);
-  const nearest = Math.max(Math.min(...years), Math.min(Number(year), Math.max(...years)));
-  return { ...RATES_BY_YEAR[nearest], ...(overrides[year] || {}) };
-}
-
-function pensionBase(pay, month) {
-  const limit = PENSION_LIMITS.filter((l) => l.from <= month).pop() || PENSION_LIMITS[0];
-  return Math.min(limit.max, Math.max(limit.min, Math.floor(pay / 1000) * 1000));
+  if (device.kind === 'pos') closeOwnerPos(ctx);
 }
 
 // ── src/config.js ──
 // 배포할 때 채우는 주소 두 개. 채운 뒤 npm run build를 다시 한다.
 const SERVER_ID = 'AKfycbzF6B2a_1fhrWsQMccoU--Cm35azzhse-FwAJMlnMPQsLj9EsyL6INOYA-37Z1bjzdo'; // Apps Script 웹 앱 주소 /s/ 와 /exec 사이의 글자
 const APP_URL = 'https://comenia.github.io/alba-note/'; // 앱 화면을 올린 https 주소
-
-// ── src/core/deductions.js ──
-// 공제 방식별 공제 항목 계산 (원 단위, 10원 미만 버림)
-
-
-const DEDUCTION_TYPES = {
-  none: '공제 없음',
-  biz33: '3.3% 공제',
-  employment: '고용보험만',
-  insured: '4대보험',
-};
-
-// 요율을 정수로 바꿔 곱해 소수 오차를 막는다
-function percentOf(amount, percent) {
-  return Math.floor((amount * Math.round(percent * 10000)) / 1000000 / 10) * 10;
-}
-
-function deductionsFor(type, pay, month, overrides) {
-  if (pay <= 0) return [];
-  const rate = ratesFor(month.slice(0, 4), overrides);
-  const line = (label, amount, how) => ({ label, amount, how });
-
-  if (type === 'biz33') {
-    const income = percentOf(pay, 3);
-    return [line('소득세', income, '지급액의 3%'), line('지방소득세', percentOf(income, 10), '소득세의 10%')];
-  }
-  const employment = line('고용보험', percentOf(pay, rate.employment), `지급액의 ${rate.employment}%`);
-  if (type === 'employment') return [employment];
-  if (type === 'insured') {
-    const health = percentOf(pay, rate.health);
-    return [
-      line('국민연금', percentOf(pensionBase(pay, month), rate.pension), `기준소득월액의 ${rate.pension}%`),
-      line('건강보험', health, `지급액의 ${rate.health}%`),
-      line('장기요양보험', percentOf(health, rate.care), `건강보험료의 ${rate.care}%`),
-      employment,
-    ];
-  }
-  return [];
-}
-
-// ── src/server/settings.js ──
-// 매장 설정 읽기와 저장
-
-
-
-function readSettings(ctx) {
-  const { id, createdAt, ...settings } = ctx.store.all('stores').find((s) => s.id === ctx.storeId);
-  return { ...settings, rates: settings.rates || {} };
-}
-
-function cleanRates(input) {
-  const values = {};
-  for (const key of ['minWage', 'pension', 'health', 'care', 'employment']) {
-    const n = Number(input[key]);
-    need(Number.isFinite(n) && n >= 0 && n < (key === 'minWage' ? 1000000 : 100), '요율 숫자를 확인해 주세요.');
-    values[key] = n;
-  }
-  // 고시된 값과 다른 것만 매장 값으로 남긴다. 그대로 저장하면 나중에 새로 고시된 값이 가려진다.
-  const year = cleanInt(input.year, 2020, 2100, '연도를 확인해 주세요.'), official = ratesFor(year);
-  return { [year]: Object.fromEntries(Object.entries(values).filter(([key, n]) => n !== official[key])) };
-}
-
-function saveSettings(ctx, me, p) {
-  ctx.store.update('stores', ctx.storeId, {
-    storeName: cleanName(p.storeName),
-    fiveOrMore: Boolean(p.fiveOrMore),
-    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
-    payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
-    rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
-  });
-}
-
-// ── src/server/members.js ──
-// 알바생 초대와 정보 수정
-
-
-
-
-
-
-function findWorker(ctx, id) {
-  const worker = ctx.store.all('members').find((m) => m.id === id && m.role === 'worker');
-  need(worker, '알바생을 찾을 수 없습니다.');
-  return worker;
-}
-
-function cleanWorkTerms(p) {
-  need(p.deduction in DEDUCTION_TYPES, '공제 방식을 골라 주세요.');
-  return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
-}
-function needFreeEmail(ctx, email, exceptId) {
-  need(!email || !ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
-}
-const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
-const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
-
-function sendInvite(ctx, member) {
-  const code = issueCode(ctx, { ...member, storeId: ctx.storeId }, 'invite');
-  const link = `${ctx.appUrl}#c=${code}`;
-  const store = readSettings(ctx).storeName;
-  let mailed = true;
-  try {
-    ctx.mail({ to: member.email, subject: `${store} 근무기록 앱 초대`, html: `<p>${esc(member.name)} 님, ${esc(store)} 근무기록 앱에 초대합니다.</p><p><a href="${esc(link)}">여기를 눌러 폰 등록하기</a></p><p>초대 코드 <b>${code}</b> (7일 동안, 한 번만 사용 가능)</p><p>본인만 쓰는 링크이니 다른 사람에게 전달하지 마세요.</p><p>아이폰은 사파리에서 링크를 연 뒤 홈 화면에 추가하고, 그 아이콘에서 초대 코드를 넣어 주세요.</p>` });
-  } catch (error) { mailed = false; }
-  return { link, code, mailed };
-}
-
-function inviteMember(ctx, me, p) {
-  const email = cleanEmail(p.email);
-  needFreeEmail(ctx, email);
-  const member = { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'invited', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() };
-  ctx.store.insert('members', member);
-  return sendInvite(ctx, member);
-}
-
-// 폰 없이 포스만 쓰는 알바생. 이메일은 명세서를 받을 때만 있으면 된다.
-function addPosWorker(ctx, me, p) {
-  const email = p.email ? cleanEmail(p.email) : '';
-  needFreeEmail(ctx, email);
-  ctx.store.insert('members', { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'pos', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() });
-}
-
-function reinviteMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  need(worker.email, '이메일을 먼저 저장해 주세요.');
-  return sendInvite(ctx, worker);
-}
-
-function saveMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  const email = !p.email && worker.status === 'pos' ? '' : cleanEmail(p.email);
-  needFreeEmail(ctx, email, worker.id);
-  const wage = cleanWage(p);
-  const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
-  ctx.store.update('members', worker.id, { ...cleanProfile(p), ...cleanWorkTerms(p), ...cleanHiredOn(p), name: cleanName(p.name), email, wages });
-}
-
-// 기록은 남기고 접속만 막는다
-function leaveMember(ctx, me, p) {
-  const worker = findWorker(ctx, p.id);
-  need(!ctx.store.all('punches').some((x) => x.memberId === worker.id), '포스에 퇴근을 안 찍은 기록이 있습니다. 달력에서 먼저 정리해 주세요.');
-  ctx.store.update('members', worker.id, { status: 'left' });
-  for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
-}
-
-function saveProfile(ctx, me, p) {
-  const email = cleanEmail(p.email);
-  needFreeEmail(ctx, email, me.id);
-  ctx.store.update('members', me.id, { ...cleanProfile(p), name: cleanName(p.name), email });
-}
 
 // ── src/server/archive.js ──
 // 지난 기록 나눠 보관: 최근 3개월은 원래 표에, 그 전 기록은 shifts_2026 같은 연도별 표에 둔다.
@@ -891,7 +984,7 @@ function addShift(ctx, me, p) {
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   needNoOpenPunch(ctx, worker.id, shift, p.punchId);
-  const source = settlePunch(ctx, worker.id, shift, p.punchId);
+  const source = settlePunch(ctx, worker.id, shift, p.punchId) || (me.viaPos ? 'pos-owner' : '');
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, source, change: null });
 }
 
@@ -1190,52 +1283,9 @@ function scopeStore(store, storeId) {
   };
 }
 
-// ── src/server/pin.js ──
-// 포스에서 본인을 확인하는 PIN 4자리. 처음 쓸 때 본인이 정하고, 5번 틀리면 10분 동안 막는다.
-
-
-
-const MAX_TRIES = 5, REST = 10 * 60000;
-const hashPin = (ctx, id, pin) => ctx.hash(`${id}:${pin}`);
-function cleanPin(value) {
-  need(/^\d{4}$/.test(String(value ?? '')), 'PIN은 숫자 4자리입니다.');
-  return String(value);
-}
-
-// 맞으면 알바생을 돌려준다
-function checkPin(ctx, p) {
-  const worker = findWorker(ctx, p.id), pin = cleanPin(p.pin);
-  need(worker.status !== 'left', '퇴사한 알바생입니다.');
-  if (!worker.pinHash) {
-    need(p.first, 'PIN이 지워졌습니다. 새 PIN을 정해 주세요.');
-    ctx.store.update('members', worker.id, { pinHash: hashPin(ctx, worker.id, pin), pinTries: 0, pinLockedUntil: '' });
-    return worker;
-  }
-  const resting = worker.pinLockedUntil && Date.parse(worker.pinLockedUntil) > ctx.now();
-  need(!resting, 'PIN을 여러 번 틀렸습니다. 10분 뒤 다시 하거나 사장님께 PIN을 지워 달라고 하세요.');
-  const right = worker.pinHash === hashPin(ctx, worker.id, pin), tries = right ? 0 : worker.pinTries + 1, lock = tries >= MAX_TRIES;
-  if (!right || worker.pinTries) ctx.store.update('members', worker.id, { pinTries: lock ? 0 : tries, pinLockedUntil: lock ? new Date(ctx.now() + REST).toISOString() : '' });
-  need(right, lock ? 'PIN을 5번 틀려 10분 동안 쓸 수 없습니다.' : `PIN이 맞지 않습니다. ${MAX_TRIES - tries}번 더 틀리면 10분 동안 막힙니다.`);
-  return worker;
-}
-
-function changePin(ctx, p) {
-  const next = cleanPin(p.next), worker = checkPin(ctx, p);
-  ctx.store.update('members', worker.id, { pinHash: hashPin(ctx, worker.id, next) });
-}
-
-// 사장님이 지우면 다음에 포스에서 새로 정한다
-function clearPin(ctx, me, p) {
-  ctx.store.update('members', findWorker(ctx, p.id).id, { pinHash: '', pinTries: 0, pinLockedUntil: '' });
-}
-
-// 화면으로 보낼 때 PIN 정보는 있는지 없는지만 알려 준다
-function hidePin({ pinHash, pinTries, pinLockedUntil, ...member }) {
-  return { ...member, hasPin: Boolean(pinHash) };
-}
-
 // ── src/server/load.js ──
 // 고른 달과 앞 2달, 뒤 1달을 한 번에 보내 달력을 바로 넘길 수 있게 한다. 알바생에게는 본인 자료만 보낸다.
+
 
 
 
@@ -1248,11 +1298,12 @@ function loadMonth(ctx, me, p) {
   const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
+  const show = (m) => (me.viaPos ? hidePrivate(hidePin(m)) : hidePin(m));
   const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
-    me: hidePin(me), month, months, settings: readSettings(ctx),
-    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(hidePin),
-    devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
+    me: show(me), month, months, settings: readSettings(ctx),
+    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(show),
+    devices: ctx.store.all('devices').filter((d) => mine(d) && !me.viaPos && !isOwnerPos(d)).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
     edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
@@ -1305,6 +1356,7 @@ function storeByPosToken(ctx, token) {
 
 
 
+
 const MINUTE = 60000;
 
 function loadPos(ctx) {
@@ -1319,7 +1371,7 @@ function loadPos(ctx) {
       done: done.filter((s) => s.memberId === m.id).map(({ start, end }) => ({ start, end })).sort((a, b) => (a.start < b.start ? -1 : 1)),
     };
   });
-  return { storeName: readSettings(ctx).storeName, today, workers };
+  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), workers };
 }
 
 function clockIn(ctx, p) {
@@ -1344,7 +1396,7 @@ function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin };
+const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner };
 
 // ── src/server/api.js ──
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
@@ -1363,10 +1415,11 @@ const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin };
 
 
 
+
 const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
 const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
-const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, setOwnerPin, lockOwner, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
 
@@ -1389,7 +1442,7 @@ function handleRequest(ctx, request) {
     const me = memberByToken(ctx, token);
     if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);
-    need(run, '사용할 수 없는 기능입니다.');
+    need(run && canUse(me, action), '사용할 수 없는 기능입니다.');
     const own = { ...ctx, storeId: me.storeId, store: scopeStore(ctx.store, me.storeId) };
     const data = run(own, me, payload) ?? null;
     // 저장한 뒤의 새 자료를 같은 답에 실어 다시 묻지 않게 한다

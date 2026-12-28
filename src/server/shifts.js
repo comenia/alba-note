@@ -33,7 +33,7 @@ export function addShift(ctx, me, p) {
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
   needNoOpenPunch(ctx, worker.id, shift, p.punchId);
-  const source = settlePunch(ctx, worker.id, shift, p.punchId);
+  const source = settlePunch(ctx, worker.id, shift, p.punchId) || (me.viaPos ? 'pos-owner' : '');
   ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, source, change: null });
 }
 

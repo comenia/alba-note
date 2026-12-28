@@ -1,11 +1,13 @@
 // 화면이 함께 쓰는 상태와 자주 쓰는 계산
 import { computePay } from '../core/payroll.js';
 
-export const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false };
+export const app = { send: null, session: null, saveSession: null, saveData: null, saved: null, data: null, month: '', day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home', invite: null, demo: false, lock: null };
 
 export function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// 포스의 점주 전용 화면인지. 연락처와 계좌가 없고 근무와 정산만 있다.
+export const isOnPos = () => Boolean(app.data.me.viaPos);
 export const isOwner = () => app.data.me.role === 'owner';
 export const memberOf = (id) => app.data.members.find((m) => m.id === id);
 export const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;

@@ -7,6 +7,7 @@ import { closeSheet, toast } from './ui.js';
 import { cleanCode, deviceLabel } from './links.js';
 import { addShiftNow, editNow, isAsked, isDirect } from './optimistic.js';
 import { openShiftForm } from './views/shift-form.js';
+import { punchById } from './views/punches.js';
 import { openPayDetail } from './views/settlement.js';
 import { openInviteResult } from './views/people.js';
 
@@ -41,15 +42,15 @@ export const FORMS = {
   }, '메일로 확인 번호를 보냈습니다.'),
   // 창을 바로 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
   shift: async (v, form) => {
-    const id = form.dataset.id, shift = { date: v.date, start: readTime(v.start), end: readTime(v.end), memo: v.memo };
+    const id = form.dataset.id, punch = punchById(form.dataset.punch), shift = { date: v.date, start: readTime(v.start), end: readTime(v.end), memo: v.memo };
     if (shift.date > todayText()) return toast('오늘까지의 근무만 입력할 수 있습니다.', true);
     const old = id && [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
-    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId }), '저장했습니다.', '저장하는 중입니다.')
+    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId || punch?.memberId, punchId: punch?.id }), '저장했습니다.', '저장하는 중입니다.')
       : isDirect() ? await run(() => editNow(id, shift), '수정했습니다.', '저장하는 중입니다.')
         : await run(() => editNow(id, shift), () => isAsked(id) && '상대에게 승인을 요청했습니다.', '요청을 보내는 중입니다.');
-    if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
+    if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId }, punch);
   },
   adjustment: async (v, form) => {
     if (await run(() => save('addAdjustment', { label: v.label, amount: Number(v.amount), minus: Boolean(v.minus), month: app.month, memberId: form.dataset.id }))) openPayDetail(form.dataset.id);
@@ -58,9 +59,10 @@ export const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
+  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
-  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on',
+  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', posOn: v.posOn === 'on',
     rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
 };

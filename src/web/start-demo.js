@@ -3,6 +3,8 @@ import { app, todayText } from './state.js';
 import { esc } from '../core/html.js';
 import { createMemoryStore } from '../server/memory-store.js';
 import { registerDevice, issueCode } from '../server/devices.js';
+import { connectPos } from '../server/pos-devices.js';
+import { createPos } from '../pos/pos-app.js';
 import { handleRequest } from '../server/api.js';
 import { demoRows } from './demo-data.js';
 import { setSaved } from './pending.js';
@@ -20,15 +22,25 @@ function startDemo() {
   const ctx = { store, appUrl: 'https://alba-note.example/', now: () => Date.now(), newId: demoId, randomInt: (n) => Math.floor(Math.random() * n), hash: demoHash, log: (e) => console.error(e), mail: (m) => { mails.unshift(m); drawBar(); } };
   for (const [table, rows] of Object.entries(demoRows(todayText()))) for (const r of rows) store.insert(table, table === 'stores' ? r : { ...r, storeId: 'cafe' });
   const tokenFor = (id) => registerDevice(ctx, store.all('members').find((m) => m.id === id), '체험용 폰').token;
-  const phones = { boss: { label: '사장님 폰', token: tokenFor('boss') }, w1: { label: '민지 폰', token: tokenFor('w1') }, fresh: { label: '새 폰', token: '' } };
+  const phones = { boss: { label: '사장님 폰', token: tokenFor('boss') }, w1: { label: '민지 폰', token: tokenFor('w1') }, fresh: { label: '새 폰', token: '' }, pos: { label: '포스', token: '' } };
+  const posToken = connectPos(ctx, { code: issueCode(ctx, { id: 'boss', storeId: 'cafe' }, 'pos') }).token;
   let current = 'boss';
 
   function drawBar() {
     $('#demo').innerHTML = `<p>예시 자료로 만든 체험판입니다. 메일은 실제로 가지 않고, 새로 열면 처음으로 돌아갑니다.</p><div class="phones">${Object.entries(phones).map(([key, p]) => `<button data-phone="${key}" aria-pressed="${key === current}">${p.label}</button>`).join('')}</div><button data-mails>보낸 메일 ${mails.length}</button>`;
   }
+  // 포스는 폰 화면 대신 매장 화면을 보여 준다
+  let pos = null;
+  function showPos() {
+    pos ||= createPos({ root: $('#pos'), send: app.send, token: posToken });
+    pos.load();
+    drawBar();
+  }
   function showPhone(key) {
     current = key;
     closeSheet();
+    $('#pos').hidden = key !== 'pos'; $('#app').hidden = key === 'pos';
+    if (key === 'pos') return showPos();
     setSaved(null);
     Object.assign(app, { session: { token: phones[key].token }, day: '', unsaved: [], tab: 'calendar', tabsBefore: [], welcome: 'home' });
     drawBar(); render();

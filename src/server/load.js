@@ -2,6 +2,7 @@
 import { addMonths, monthRange } from '../core/time.js';
 import { cleanMonth } from './validate.js';
 import { rowsBetween } from './archive.js';
+import { hidePin } from './pin.js';
 import { readSettings } from './settings.js';
 
 export function loadMonth(ctx, me, p) {
@@ -12,12 +13,13 @@ export function loadMonth(ctx, me, p) {
   const mine = (r) => isOwner || r.memberId === me.id;
   const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
-    me, month, months, settings: readSettings(ctx),
-    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)),
+    me: hidePin(me), month, months, settings: readSettings(ctx),
+    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(hidePin),
     devices: ctx.store.all('devices').filter(mine).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
     edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
+    punches: ctx.store.all('punches').filter(mine),
     holidayWeeks: ctx.store.all('weeks').filter(mine),
     adjustments: ctx.store.all('adjustments').filter((a) => mine(a) && months.includes(a.month)),
     payslips: rowsBetween(ctx, 'payslips', from, to).filter((s) => mine(s) && months.includes(s.month)),

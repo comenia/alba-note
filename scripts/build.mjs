@@ -22,6 +22,10 @@ const version = createHash('sha256').update(appPage('')).digest('hex').slice(0, 
 writeFileSync('docs/index.html', appPage(version));
 writeFileSync('docs/version.txt', version);
 writeFileSync('docs/rates.json', JSON.stringify({ years: RATES_BY_YEAR, pensionLimits: PENSION_LIMITS }, null, 1));
+// 매장 포스에서 여는 출퇴근 화면
+const posCss = read('src/pos/pos.css').trim(), posJs = bundle('src/pos/start-pos.js');
+const posVersion = createHash('sha256').update(posCss + posJs).digest('hex').slice(0, 12);
+writeFileSync('docs/pos.html', Object.entries({ VERSION: posVersion, CSS: posCss, JS: posJs }).reduce((html, [key, value]) => html.replace(`{{${key}}}`, () => value), read('src/pos/pos-page.html')));
 cpSync('src/web/assets', 'docs', { recursive: true });
-writeFileSync('dist/demo.html', page('알바노트 체험판', '', '<div id="demo"></div>', bundle('src/web/start-demo.js')));
+writeFileSync('dist/demo.html', page('알바노트 체험판', `<style>\n${posCss}\n</style>`, '<div id="demo"></div><div id="pos" hidden></div>', bundle('src/web/start-demo.js')));
 console.log('dist 만들기 완료');

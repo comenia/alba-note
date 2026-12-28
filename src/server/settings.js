@@ -23,6 +23,7 @@ export function saveSettings(ctx, me, p) {
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),
+    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
     payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
     rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
   });

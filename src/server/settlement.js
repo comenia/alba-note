@@ -39,6 +39,7 @@ export function sendPayslips(ctx, me, p) {
     const pay = computePay({ member, shifts, holidayWeeks, adjustments, settings, month });
     const slip = buildPayslip(member, pay, settings);
     if (pay.gross <= 0) return { name: member.name, ok: false, reason: '지급할 급여가 없음' };
+    if (!member.email) return { name: member.name, ok: false, reason: '이메일이 없음' };
     if (pay.net < 0) return { name: member.name, ok: false, reason: '공제가 지급액보다 많음' };
     try {
       ctx.mail({ to: member.email, replyTo: me.email, fromName: settings.storeName, subject: `${settings.storeName} ${formatMonth(month)} 급여명세서`, html: payslipHtml(slip) });

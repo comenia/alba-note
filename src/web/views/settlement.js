@@ -52,7 +52,7 @@ export function openPayDetail(memberId) {
   const member = memberOf(memberId), pay = payOf(member);
   openSheet(`${member.name} ${formatMonth(app.month)}`, `${pay.pending ? `<p class="note warn">승인을 기다리는 수정 ${pay.pending}건은 원래 시간으로 계산했습니다.</p>` : ''}
     <div class="slip">${payslipHtml(buildPayslip(member, pay, app.data.settings))}</div>
-    ${pay.gross > 0 ? `<button class="primary big" data-do="sendOne" data-id="${member.id}">${esc(member.email)}로 보내기</button>` : ''}
+    ${pay.gross > 0 && !member.email ? '<p class="note">알바생 정보에 이메일을 적으면 명세서를 보낼 수 있습니다.</p>' : pay.gross > 0 ? `<button class="primary big" data-do="sendOne" data-id="${member.id}">${esc(member.email)}로 보내기</button>` : ''}
     ${weeksBlock(member, pay)}${adjustmentsBlock(member)}`);
 }
 

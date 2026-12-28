@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#24407a">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="알바노트">
 <link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
-<meta name="app-version" content="4fe11bf63deb">
+<meta name="app-version" content="40a2b57935f4">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 /* 색: 이디야 매장의 짙은 파랑을 중심으로 흰 바탕을 쓴다 */
@@ -84,6 +84,8 @@ dialog{border:0;color:var(--ink);background:var(--bg)}dialog::backdrop{backgroun
 #demo{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:8px 10px;background:light-dark(#dfe8f9,#0a1020)}#demo button{font-size:14px;padding:6px 10px;background:none}#demo p{width:100%;font-size:13px;color:var(--mute);padding:0 10px}#demo .phones{display:flex}#demo [aria-pressed=true]{background:var(--navy);color:#fff}
 @media(min-width:900px){.cols{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:24px;padding:12px 16px}.panel{margin:0;width:100%}.day{min-height:108px}.chip{font-size:14px;line-height:22px}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+.punches{padding:4px 16px}.punches li{display:flex;align-items:center;gap:10px;padding:8px 0}.punches span{flex:1}.punches small{display:block}.punches button{font-size:14px;flex:none}.punches .missing{background:light-dark(#fff4dc,#3a2c10);margin:0 -16px;padding:8px 16px}
+.pos-address{font-weight:700;font-size:18px;word-break:break-all}.pos-code{font-size:40px;font-weight:800;letter-spacing:2px;color:var(--navy);text-align:center;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -148,6 +150,7 @@ function paydayOf(month, day) {
 
 // 서버가 어디에 있든 한국 날짜로 본다
 const koreaDate = (now) => new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+const koreaTime = (now) => new Date(now + 9 * 3600000).toISOString().slice(11, 16);
 
 function isDate(text) {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) && addDays(text, 0) === text;
@@ -725,6 +728,37 @@ function welcomeView() {
   return `<div class="welcome"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>알바노트</h1><p id="problem" role="alert"></p>${PAGES[app.welcome]()}</div>`;
 }
 
+// ── src/core/punch.js ──
+// 포스에서 출근만 찍고 아직 퇴근하지 않은 기록
+const LONGEST = 12 * 3600000;
+
+// 12시간이 지나도 퇴근이 없으면 깜빡한 것으로 본다. 다음 날 눌러 긴 근무로 잘못 기록되는 것을 막는다.
+const isMissingOut = (punch, now) => now - Date.parse(punch.at) > LONGEST;
+
+// ── src/web/views/punches.js ──
+// 포스에서 출근만 찍은 기록: 근무 중이거나 퇴근을 안 찍은 사람
+
+
+
+
+
+const usesPos = () => Boolean(app.data.settings.posOn);
+const punchById = (id) => (app.data.punches || []).find((p) => p.id === id);
+
+const SOURCE = { pos: '포스', 'pos-in': '포스 출근, 폰 퇴근' };
+// 근무마다 어디서 적었는지. 포스를 쓰지 않는 매장에는 나오지 않는다.
+const sourceText = (s) => SOURCE[s.source] || (usesPos() ? '폰' : '');
+
+function punchRow(p) {
+  const missing = isMissingOut(p, Date.now()), who = isOwner() ? `${memberOf(p.memberId)?.name || ''} · ` : '';
+  return `<li class="${missing ? 'missing' : ''}"><span><strong>${esc(who)}${missing ? '퇴근 안 찍음' : '근무 중'}</strong><small>${formatDay(p.date)} ${p.start} 출근</small></span>
+    <button data-do="openPunch" data-id="${p.id}">${missing ? '퇴근 시각 넣기' : '고치기'}</button></li>`;
+}
+function punchesBlock() {
+  const list = [...(app.data.punches || [])].sort((a, b) => (a.at < b.at ? -1 : 1));
+  return list.length ? `<ul class="punches">${list.map(punchRow).join('')}</ul>` : '';
+}
+
 // ── src/web/views/edit-log.js ──
 // 수정·삭제 표시와 내역 창
 
@@ -781,6 +815,7 @@ function openMonthLog() {
 
 
 
+
 function chip(shift) {
   const waiting = shift.change ? ' waiting' : shift.saving ? ' saving' : '';
   const label = isOwner() ? `<b>${esc(givenName(memberOf(shift.memberId)?.name || ''))}</b> ` : '';
@@ -819,7 +854,7 @@ function requestsBlock() {
 
 function shiftRow(s, title, detail) {
   const note = s.saving ? '저장 중' : s.sending ? '요청을 보내는 중' : s.change ? '수정 승인 대기' : '';
-  const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
+  const small = [detail, sourceText(s), s.memo].filter(Boolean).map(esc).join(' · ') + (note ? `<br>${note}` : '');
   return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
     <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button>${editMark(s.id)}</li>`;
 }
@@ -848,7 +883,7 @@ function calendarView() {
   const minutes = rows.reduce((t, r) => t + r.pay.workMin, 0), net = rows.reduce((t, r) => t + r.pay.net, 0);
   const wait = '<strong>불러오는 중</strong>';
   return `<div class="summary"><div><small>총 근무</small>${ready ? `<strong>${formatMinutes(minutes)}</strong>` : wait}</div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small>${ready ? `<strong>${formatWon(net)}</strong>` : wait}</div></div>
-    <div class="cols"><div>${requestsBlock()}${ready ? monthLogButton() : ''}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="cols"><div>${requestsBlock()}${punchesBlock()}${ready ? monthLogButton() : ''}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
     <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${!ready ? '' : isOwner() ? ownerPanel(rows) : workerPanel()}</div>`;
 }
 
@@ -947,7 +982,7 @@ function openPayDetail(memberId) {
   const member = memberOf(memberId), pay = payOf(member);
   openSheet(`${member.name} ${formatMonth(app.month)}`, `${pay.pending ? `<p class="note warn">승인을 기다리는 수정 ${pay.pending}건은 원래 시간으로 계산했습니다.</p>` : ''}
     <div class="slip">${payslipHtml(buildPayslip(member, pay, app.data.settings))}</div>
-    ${pay.gross > 0 ? `<button class="primary big" data-do="sendOne" data-id="${member.id}">${esc(member.email)}로 보내기</button>` : ''}
+    ${pay.gross > 0 && !member.email ? '<p class="note">알바생 정보에 이메일을 적으면 명세서를 보낼 수 있습니다.</p>' : pay.gross > 0 ? `<button class="primary big" data-do="sendOne" data-id="${member.id}">${esc(member.email)}로 보내기</button>` : ''}
     ${weeksBlock(member, pay)}${adjustmentsBlock(member)}`);
 }
 
@@ -1008,15 +1043,16 @@ async function install() {
 
 
 
+
 const personRow = (m) => `<li><button class="shift" data-do="openMember" data-id="${m.id}"><i class="dot c${memberColor(m.id)}"></i>
-    <span><strong>${esc(m.name)}</strong><small>${hiredOnOf(m)} 입사</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wagePeriod(m.wages, todayText(), app.data.settings.rates).wage)}</b><em>${m.status === 'invited' ? '초대 보냄' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
+    <span><strong>${esc(m.name)}</strong><small>${hiredOnOf(m)} 입사</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wagePeriod(m.wages, todayText(), app.data.settings.rates).wage)}</b><em>${m.status === 'invited' ? '초대 보냄' : m.status === 'pos' ? '포스만 사용' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
 
 // 고른 달까지 입사한 사람만 보여 주고, 그 뒤 입사자는 따로 모은다
 function peopleView() {
   const all = activeWorkers(), now = all.filter(isHired), later = all.filter((m) => !isHired(m));
   return `<section class="page"><h2>알바생</h2><ul class="list">${now.map(personRow).join('') || '<li class="empty">이 달에 일하는 알바생이 없습니다.</li>'}</ul>
     ${later.length ? `<h2 class="after">${formatMonth(app.month)} 이후 입사</h2><ul class="list">${later.map(personRow).join('')}</ul>` : ''}
-    <button class="primary big" data-do="openInvite">알바생 초대</button></section>`;
+    <button class="primary big" data-do="openInvite">알바생 초대</button>${usesPos() ? '<button class="big" data-do="openPosWorker">폰 없이 포스만 쓰는 알바생 등록</button>' : ''}</section>`;
 }
 
 function termsFields(m) {
@@ -1030,12 +1066,16 @@ function termsFields(m) {
     ${field('weeklyHours', '계약한 주 근무시간 (선택)', `type="number" inputmode="decimal" min="0" max="52" step="0.5" ${val(m?.weeklyMin ? m.weeklyMin / 60 : '')}`, '주휴수당을 줄 때 계산 기준이 됩니다. 비워 두면 실제 근무시간으로 계산합니다.')}
     ${select('deduction', '공제', Object.entries(DEDUCTION_TYPES), m?.deduction || 'none')}`;
 }
-const personFields = (m) => `${field('name', '이름', `required maxlength="30" ${val(m.name)}`)}${field('email', '이메일', `type="email" required ${val(m.email)}`)}
+const personFields = (m) => `${field('name', '이름', `required maxlength="30" ${val(m.name)}`)}${field('email', m.status === 'pos' ? '이메일 (선택)' : '이메일', `type="email" ${m.status === 'pos' ? '' : 'required'} ${val(m.email)}`)}
   ${field('phone', '전화번호', `type="tel" maxlength="20" ${val(m.phone)}`)}${field('birth', '생년월일', `type="date" ${val(m.birth)}`)}${field('bank', '급여 계좌', `maxlength="60" ${val(m.bank)}`)}`;
 
 function openInviteForm() {
   openSheet('알바생 초대', `<form data-form="invite">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일', 'type="email" required', '초대 링크와 급여명세서를 받을 주소입니다. 전화번호, 생년월일, 계좌는 알바생이 직접 적습니다.')}
     ${termsFields(null)}<button class="primary big">초대 보내기</button></form>`);
+}
+function openPosWorkerForm() {
+  openSheet('포스만 쓰는 알바생', `<form data-form="addPosWorker">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일 (선택)', 'type="email"', '적어 두면 급여명세서를 메일로 보낼 수 있습니다.')}
+    ${termsFields(null)}<button class="primary big">등록하기</button></form>`);
 }
 function openInviteResult(invite) {
   openSheet('초대 완료', `<p class="lead">${invite.mailed ? '초대 메일을 보냈습니다. 링크를 카톡으로 보내도 됩니다. 한 번만 쓸 수 있으니 본인에게만 보내 주세요.' : '메일을 보내지 못했습니다. 아래 링크를 본인에게만 직접 전해 주세요.'}</p>
@@ -1045,7 +1085,8 @@ function openMemberForm(id) {
   const m = memberOf(id), device = app.data.devices.find((d) => d.memberId === id);
   openSheet(m.name, `<form data-form="member" data-id="${id}">${personFields(m)}${termsFields(m)}<button class="primary big">저장</button></form>
     <h3>연결된 폰</h3><p>${device ? `${esc(device.label || '이름 없는 폰')}, ${device.createdAt.slice(0, 10)} 등록` : '아직 연결된 폰이 없습니다.'}</p>
-    <button class="big" data-do="reinvite" data-id="${id}">${device ? '새 폰 연결 링크 보내기' : '초대 다시 보내기'}</button>
+    <button class="big" data-do="reinvite" data-id="${id}">${device ? '새 폰 연결 링크 보내기' : m.status === 'pos' ? '폰도 쓰게 초대하기' : '초대 다시 보내기'}</button>
+    ${usesPos() && m.hasPin ? `<button class="big" data-do="clearPin" data-id="${id}">포스 PIN 지우기</button>` : ''}
     <button class="plain danger" data-do="leave" data-id="${id}">퇴사 처리</button>`);
 }
 
@@ -1055,8 +1096,35 @@ function myInfoView() {
     <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
 }
 
+// ── src/web/views/pos-settings.js ──
+// 사장님 설정의 포스 부분: 켜기, 연결된 포스, 연결 번호
+
+
+
+
+
+// 예전 서버에는 이 기능이 없으므로 보여 주지 않는다
+const isReady = () => Boolean(app.data.punches);
+const posAddress = () => (app.demo ? 'comenia.github.io/alba-note/pos' : new URL('pos', plainUrl(location.href)).href.replace('https://', ''));
+
+const posCheckbox = () => (isReady() ? `<label class="check"><input type="checkbox" id="posOn" name="posOn" ${app.data.settings.posOn ? 'checked' : ''}>포스 출퇴근 사용 (폰 입력도 그대로 됩니다)</label>` : '');
+
+function posBlock() {
+  if (!isReady() || !app.data.settings.posOn) return '';
+  const list = app.data.devices.filter((d) => d.kind === 'pos');
+  return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
+    <button class="big" data-do="makePosCode">포스 연결하기</button>`;
+}
+
+function openPosCode({ code }) {
+  openSheet('포스 연결', `<ol class="steps"><li>포스에서 크롬이나 엣지를 열고 아래 주소로 들어갑니다.</li><li>연결 번호를 넣습니다.</li></ol>
+    <p class="pos-address">${esc(posAddress())}</p><p class="pos-code">${code.slice(0, 4)} ${code.slice(4)}</p>
+    <p class="note">번호는 10분 동안 한 번만 쓸 수 있습니다. 알바생은 처음 출근을 누를 때 각자 PIN 4자리를 정합니다.</p>`);
+}
+
 // ── src/web/views/settings.js ──
 // 매장 설정, 요율, 연결된 기기
+
 
 
 
@@ -1070,10 +1138,11 @@ function settingsView() {
     ${field('storeName', '매장 이름', `required maxlength="30" ${val(settings.storeName)}`)}
     ${select('payday', '급여일', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? '말일' : `${i + 1}일`]), settings.payday, '전달 1일부터 말일까지의 근무분을 이날 지급합니다.')}
     <label class="check"><input type="checkbox" id="fiveOrMore" name="fiveOrMore" ${settings.fiveOrMore ? 'checked' : ''}>5인 이상 매장 (연장·야간근로 수당을 계산하고 명세서에 표시)</label>
+    ${posCheckbox()}
     <h3>${year}년 최저임금과 공제 요율</h3>
     <div class="pair">${num('minWage', '최저임금 (원)', 1)}${num('pension', '국민연금 (%)', 0.001)}</div><div class="pair">${num('health', '건강보험 (%)', 0.001)}${num('care', '장기요양 (건보료의 %)', 0.001)}</div>${num('employment', '고용보험 (%)', 0.001)}
     <p class="note">달력에서 고른 연도의 값입니다. ${minWageOf(year, settings.rates) ? '최저임금보다 낮은 시급은 1월 1일 근무분부터 자동으로 올라갑니다.' : `${year}년 금액이 아직 확인되지 않아 가장 가까운 해의 값을 보여 줍니다. 시급은 자동으로 올리지 않았습니다.`}</p><button class="primary big">저장</button></form>
-    <h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
+    ${posBlock()}<h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
     <h2>내 기기</h2><ul class="weeks">${devices.filter((d) => d.memberId === me.id).map((d) => `<li><span>${esc(d.label || '기기')}<small>${d.createdAt.slice(0, 10)} 등록</small></span>${d.id === me.deviceId ? '<em>지금 이 기기</em>' : `<button data-do="disconnect" data-id="${d.id}">연결 끊기</button>`}</li>`).join('')}</ul>
     <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
 }
@@ -1301,11 +1370,15 @@ function listenBackKey() {
 
 const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
 
+const withoutPunch = (id) => (data) => ({ ...data, punches: data.punches.filter((p) => p.id !== id) });
+const removePunchNow = (id) => saveOver(withoutPunch(id), 'removePunch', { id });
+
 async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
   app.unsaved.push(temp);
+  const showPunch = shift.punchId ? addPending(withoutPunch(shift.punchId)) : () => {};
   render();
-  const drop = () => { app.unsaved = app.unsaved.filter((s) => s !== temp); };
+  const drop = () => { app.unsaved = app.unsaved.filter((s) => s !== temp); showPunch(); };
   try {
     // 새 자료를 그리기 직전에 임시 근무를 뺀다
     await save('addShift', shift, drop);
@@ -1407,26 +1480,29 @@ function updateRecentTimes() {
 }
 
 // draft: 저장하지 못한 내용을 다시 보여 줄 때
-function openShiftForm(shift, draft) {
+// punch: 포스에서 출근만 찍은 기록을 채울 때
+function openShiftForm(shift, draft, punch) {
   const workers = activeWorkers().filter(isHired);
-  if (isOwner() && !shift && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
-  const memberId = shift?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
-  const who = !isOwner() ? '' : shift ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
-  const s = draft || shift || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
+  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', '<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p><button class="primary big" data-do="openInvite">알바생 초대</button>');
+  const memberId = shift?.memberId || punch?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
+  const who = !isOwner() ? '' : shift || punch ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
+  const s = draft || shift || (punch && { date: punch.date, start: punch.start, end: '', memo: '' }) || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
   const locked = !isDirect() && shift?.change && shift.change.by !== app.data.me.role;
-  openSheet(shift ? '근무 수정' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}">${who}
+  openSheet(shift ? '근무 수정' : punch ? '퇴근 시각 넣기' : '근무 입력', `<form data-form="shift" data-id="${shift?.id || ''}" data-punch="${punch?.id || ''}">${who}
     ${field('date', '날짜', `type="date" required max="${todayText()}" ${val(s.date)}`)}
     <div class="pair">${timeField('start', '시작', s.start)}${timeField('end', '끝', s.end)}</div>
-    ${shift ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
+    ${shift || punch ? '' : `<div class="quick" id="recent">${recentTimes(memberId)}</div>`}
     ${field('memo', '메모 (선택)', `maxlength="60" ${val(s.memo)}`)}
     <p id="shift-sum" class="sum" aria-live="polite"></p>
     ${locked ? '<p class="note">상대가 요청한 수정을 먼저 승인하거나 거절해 주세요.</p>' : `<button class="primary big">${shift ? (isDirect() ? '수정 저장' : '수정 승인 요청') : '저장'}</button>
-    ${shift ? `<p class="note">${isDirect() ? '바로 바뀌고, 상대에게 수정됨으로 표시됩니다.' : `${isOwner() ? '알바생' : '사장님'}이 승인하면 바뀝니다.`}</p><button type="button" class="plain danger" data-do="deleteShift" data-id="${shift.id}">${isDirect() ? '삭제' : '삭제 요청'}</button>` : ''}`}</form>`);
+    ${shift ? `<p class="note">${isDirect() ? '바로 바뀌고, 상대에게 수정됨으로 표시됩니다.' : `${isOwner() ? '알바생' : '사장님'}이 승인하면 바뀝니다.`}</p><button type="button" class="plain danger" data-do="deleteShift" data-id="${shift.id}">${isDirect() ? '삭제' : '삭제 요청'}</button>` : ''}${punch ? `<button type="button" class="plain danger" data-do="removePunch" data-id="${punch.id}">출근 기록 지우기</button>` : ''}`}</form>`);
   updateShiftHint();
 }
 
 // ── src/web/actions.js ──
 // 버튼을 눌렀을 때 하는 일
+
+
 
 
 
@@ -1488,6 +1564,17 @@ const ACTIONS = {
     if (direct) await run(() => deleteNow(d.id), '삭제했습니다.', '삭제하는 중입니다.');
     else await run(() => deleteNow(d.id), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
   },
+  openPunch: (d) => openShiftForm(null, null, punchById(d.id)),
+  removePunch: async (d) => {
+    if (!(await askConfirm('이 출근 기록을 지울까요? 상대에게 삭제됨으로 표시됩니다.', '지우기'))) return;
+    closeSheet();
+    await run(() => removePunchNow(d.id), '지웠습니다.');
+  },
+  makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
+  openPosWorker: openPosWorkerForm,
+  clearPin: async (d) => {
+    if (await askConfirm(`${esc(memberOf(d.id).name)} 님의 포스 PIN을 지울까요? 다음에 포스에서 새로 정합니다.`, '지우기') && await run(() => save('clearPin', { id: d.id }), 'PIN을 지웠습니다.')) closeSheet();
+  },
   openShiftLog: (d) => openShiftLog(d.id),
   openMonthLog: () => { openMonthLog(); render(); },
   answer: (d) => run(() => answerNow(d.id, Boolean(d.accept)), d.accept ? '승인했습니다.' : '거절했습니다.', '저장하는 중입니다.'),
@@ -1533,6 +1620,7 @@ const CHANGES = {
 
 
 
+
 const signIn = ({ token }) => { app.saveSession({ token }); app.tab = 'calendar'; app.tabsBefore = []; return refresh(); };
 const label = () => deviceLabel(navigator.userAgent);
 const termsOf = (v) => ({ wage: Number(v.wage), wageFrom: v.wageFrom, weeklyMin: Math.round(Number(v.weeklyHours || 0) * 60), deduction: v.deduction, hiredOn: v.hiredOn });
@@ -1564,15 +1652,15 @@ const FORMS = {
   }, '메일로 확인 번호를 보냈습니다.'),
   // 창을 바로 닫고 뒤에서 저장한다. 실패하면 적은 내용 그대로 다시 연다.
   shift: async (v, form) => {
-    const id = form.dataset.id, shift = { date: v.date, start: readTime(v.start), end: readTime(v.end), memo: v.memo };
+    const id = form.dataset.id, punch = punchById(form.dataset.punch), shift = { date: v.date, start: readTime(v.start), end: readTime(v.end), memo: v.memo };
     if (shift.date > todayText()) return toast('오늘까지의 근무만 입력할 수 있습니다.', true);
     const old = id && [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
     if (old && Object.keys(shift).every((k) => shift[k] === old[k])) return toast('바뀐 내용이 없습니다.', true);
     closeSheet();
-    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId }), '저장했습니다.', '저장하는 중입니다.')
+    const saved = !id ? await run(() => addShiftNow({ ...shift, memberId: v.memberId || punch?.memberId, punchId: punch?.id }), '저장했습니다.', '저장하는 중입니다.')
       : isDirect() ? await run(() => editNow(id, shift), '수정했습니다.', '저장하는 중입니다.')
         : await run(() => editNow(id, shift), () => isAsked(id) && '상대에게 승인을 요청했습니다.', '요청을 보내는 중입니다.');
-    if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId });
+    if (!saved && app.data) openShiftForm(old || null, { ...shift, memberId: v.memberId }, punch);
   },
   adjustment: async (v, form) => {
     if (await run(() => save('addAdjustment', { label: v.label, amount: Number(v.amount), minus: Boolean(v.minus), month: app.month, memberId: form.dataset.id }))) openPayDetail(form.dataset.id);
@@ -1581,10 +1669,11 @@ const FORMS = {
     const invite = await run(() => save('inviteMember', { name: v.name, email: v.email, ...termsOf(v) }));
     if (invite) openInviteResult(invite);
   },
+  addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
-  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on',
+  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', posOn: v.posOn === 'on',
     rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
 };
 

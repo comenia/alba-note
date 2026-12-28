@@ -8,11 +8,13 @@ import { $, askConfirm, closeSheet, openSheet, toast } from './ui.js';
 import { plainUrl } from './links.js';
 import { install } from './install.js';
 import { openTab } from './back-key.js';
-import { answerNow, cancelNow, deleteNow, isAsked, isDirect } from './optimistic.js';
+import { answerNow, cancelNow, deleteNow, isAsked, isDirect, removePunchNow } from './optimistic.js';
 import { openShiftForm, updateShiftHint } from './views/shift-form.js';
 import { openMonthLog, openShiftLog } from './views/edit-log.js';
+import { punchById } from './views/punches.js';
+import { openPosCode } from './views/pos-settings.js';
 import { openPayDetail } from './views/settlement.js';
-import { openInviteForm, openInviteResult, openMemberForm } from './views/people.js';
+import { openInviteForm, openInviteResult, openMemberForm, openPosWorkerForm } from './views/people.js';
 
 const findShiftById = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
 
@@ -59,6 +61,17 @@ export const ACTIONS = {
     closeSheet();
     if (direct) await run(() => deleteNow(d.id), '삭제했습니다.', '삭제하는 중입니다.');
     else await run(() => deleteNow(d.id), () => isAsked(d.id) && '삭제를 요청했습니다.', '요청을 보내는 중입니다.');
+  },
+  openPunch: (d) => openShiftForm(null, null, punchById(d.id)),
+  removePunch: async (d) => {
+    if (!(await askConfirm('이 출근 기록을 지울까요? 상대에게 삭제됨으로 표시됩니다.', '지우기'))) return;
+    closeSheet();
+    await run(() => removePunchNow(d.id), '지웠습니다.');
+  },
+  makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
+  openPosWorker: openPosWorkerForm,
+  clearPin: async (d) => {
+    if (await askConfirm(`${esc(memberOf(d.id).name)} 님의 포스 PIN을 지울까요? 다음에 포스에서 새로 정합니다.`, '지우기') && await run(() => save('clearPin', { id: d.id }), 'PIN을 지웠습니다.')) closeSheet();
   },
   openShiftLog: (d) => openShiftLog(d.id),
   openMonthLog: () => { openMonthLog(); render(); },

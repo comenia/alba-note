@@ -1,7 +1,7 @@
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
 import { UserError, need } from './validate.js';
 import { joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, disconnectDevice, memberByToken, makeMoveCode, redeemMoveCode } from './devices.js';
-import { inviteMember, reinviteMember, saveMember, leaveMember, saveProfile } from './members.js';
+import { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, saveProfile } from './members.js';
 import { addShift, editShift, deleteShift, answerChange, cancelChange } from './shifts.js';
 import { setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips } from './settlement.js';
 import { signUpStore } from './stores.js';
@@ -9,19 +9,34 @@ import { scopeStore } from './store-scope.js';
 import { saveSettings } from './settings.js';
 import { isMonth } from '../core/time.js';
 import { loadMonth } from './load.js';
+import { removePunch } from './punches.js';
+import { clearPin } from './pin.js';
+import { connectPos, makePosCode, storeByPosToken } from './pos-devices.js';
+import { loadPos, POS_ACTIONS } from './pos.js';
 
-const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode };
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
-const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, saveProfile, disconnectDevice, makeMoveCode };
-const OWNER_ACTIONS = { inviteMember, reinviteMember, saveMember, leaveMember, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
+const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
+const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
 
 const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, name) ? actions[name] : null);
+
+// 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
+function runPos(ctx, run, token, payload) {
+  const storeId = storeByPosToken(ctx, token);
+  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 사장님 폰에서 새 번호를 받아 주세요.' };
+  const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
+  const data = run(own, payload) ?? null;
+  return { ok: true, data, fresh: loadPos(own) };
+}
 
 export function handleRequest(ctx, request) {
   try {
     const { action, token, payload = {} } = request || {};
     const open = pick(PUBLIC_ACTIONS, action);
     if (open) return { ok: true, data: open(ctx, payload) ?? null };
+    const forPos = pick(POS_ACTIONS, action);
+    if (forPos) return runPos(ctx, forPos, token, payload);
     const me = memberByToken(ctx, token);
     if (!me) return { ok: false, signedOut: true, error: '이 화면의 연결이 끊겼습니다. 초대 코드를 다시 넣거나 "폰을 바꿨어요"로 연결해 주세요.' };
     const run = pick(MEMBER_ACTIONS, action) || (me.role === 'owner' ? pick(OWNER_ACTIONS, action) : null);

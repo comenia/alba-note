@@ -1,0 +1,24 @@
+// 사장님 설정의 포스 부분: 켜기, 연결된 포스, 연결 번호
+import { app } from '../state.js';
+import { esc } from '../../core/html.js';
+import { openSheet } from '../ui.js';
+import { plainUrl } from '../links.js';
+
+// 예전 서버에는 이 기능이 없으므로 보여 주지 않는다
+const isReady = () => Boolean(app.data.punches);
+export const posAddress = () => (app.demo ? 'comenia.github.io/alba-note/pos' : new URL('pos', plainUrl(location.href)).href.replace('https://', ''));
+
+export const posCheckbox = () => (isReady() ? `<label class="check"><input type="checkbox" id="posOn" name="posOn" ${app.data.settings.posOn ? 'checked' : ''}>포스 출퇴근 사용 (폰 입력도 그대로 됩니다)</label>` : '');
+
+export function posBlock() {
+  if (!isReady() || !app.data.settings.posOn) return '';
+  const list = app.data.devices.filter((d) => d.kind === 'pos');
+  return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
+    <button class="big" data-do="makePosCode">포스 연결하기</button>`;
+}
+
+export function openPosCode({ code }) {
+  openSheet('포스 연결', `<ol class="steps"><li>포스에서 크롬이나 엣지를 열고 아래 주소로 들어갑니다.</li><li>연결 번호를 넣습니다.</li></ol>
+    <p class="pos-address">${esc(posAddress())}</p><p class="pos-code">${code.slice(0, 4)} ${code.slice(4)}</p>
+    <p class="note">번호는 10분 동안 한 번만 쓸 수 있습니다. 알바생은 처음 출근을 누를 때 각자 PIN 4자리를 정합니다.</p>`);
+}

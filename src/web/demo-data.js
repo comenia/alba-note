@@ -1,5 +1,5 @@
 // 체험판 예시 자료
-import { monthDates, dayOfWeek, addMonths } from '../core/time.js';
+import { addDays, monthDates, dayOfWeek, addMonths } from '../core/time.js';
 
 const PEOPLE = [
   { id: 'w1', name: '김민지', email: 'minji@example.com', wage: 10320, days: [1, 3, 5], start: '09:00', end: '14:07', weeklyMin: 0, bank: '예시은행 000-1111-2222' },
@@ -17,5 +17,8 @@ export function demoRows(today) {
   const shift = last('w1'), before = { date: shift.date, start: shift.start, end: shift.end, memo: '' }, after = { ...before, end: '14:40', memo: '마감 정리' };
   Object.assign(shift, after);
   const edits = [{ id: 'e1', shiftId: shift.id, memberId: 'w1', date: shift.date, by: 'worker', at: new Date().toISOString(), before, after }];
-  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, payday: 1, rates: {} }], members, shifts, edits };
+  // 이서준은 이틀 전 포스에서 퇴근을 깜빡했다
+  const date = addDays(today, -2);
+  const punches = shifts.some((s) => s.memberId === 'w2' && s.date === date) ? [] : [{ id: 'p1', memberId: 'w2', date, start: '14:02', at: new Date(`${date}T14:02:00+09:00`).toISOString() }];
+  return { stores: [{ id: 'cafe', storeName: '우리 카페', fiveOrMore: false, posOn: true, payday: 1, rates: {} }], members, shifts, edits, punches };
 }

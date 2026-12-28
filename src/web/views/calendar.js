@@ -1,4 +1,5 @@
 // 달력 화면: 한 달 근무, 승인 대기, 고른 날의 근무
+import { punchesBlock, sourceText } from './punches.js';
 import { deletedIn, editMark, monthLogButton } from './edit-log.js';
 import { app, isOwner, memberOf, memberColor, givenName, shiftsOn, payRows, todayText, visibleShifts, isLoaded } from '../state.js';
 import { esc } from '../../core/html.js';
@@ -43,7 +44,7 @@ function requestsBlock() {
 
 function shiftRow(s, title, detail) {
   const note = s.saving ? '저장 중' : s.sending ? '요청을 보내는 중' : s.change ? '수정 승인 대기' : '';
-  const small = [detail, s.memo].filter(Boolean).map(esc).join(' ') + (note ? `<br>${note}` : '');
+  const small = [detail, sourceText(s), s.memo].filter(Boolean).map(esc).join(' · ') + (note ? `<br>${note}` : '');
   return `<li><button class="shift" ${s.saving || s.sending ? 'disabled' : `data-do="editShift" data-id="${s.id}"`}><i class="dot c${memberColor(s.memberId)}"></i>
     <span><strong>${esc(title)}</strong><small>${small}</small></span><b>${formatMinutes(shiftNet(s))}</b></button>${editMark(s.id)}</li>`;
 }
@@ -72,6 +73,6 @@ export function calendarView() {
   const minutes = rows.reduce((t, r) => t + r.pay.workMin, 0), net = rows.reduce((t, r) => t + r.pay.net, 0);
   const wait = '<strong>불러오는 중</strong>';
   return `<div class="summary"><div><small>총 근무</small>${ready ? `<strong>${formatMinutes(minutes)}</strong>` : wait}</div><div><small>${isOwner() ? '지급할 알바비' : '예상 급여'}</small>${ready ? `<strong>${formatWon(net)}</strong>` : wait}</div></div>
-    <div class="cols"><div>${requestsBlock()}${ready ? monthLogButton() : ''}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="cols"><div>${requestsBlock()}${punchesBlock()}${ready ? monthLogButton() : ''}<div class="cal"><div class="dow">${[...'일월화수목금토'].map((d) => `<span>${d}</span>`).join('')}</div>
     <div class="grid">${'<span></span>'.repeat(dayOfWeek(dates[0]))}${dates.map(dayCell).join('')}</div></div></div>${!ready ? '' : isOwner() ? ownerPanel(rows) : workerPanel()}</div>`;
 }

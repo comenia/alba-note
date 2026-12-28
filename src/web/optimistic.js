@@ -6,11 +6,15 @@ import { addPending, changeShift, editWithLog } from './pending.js';
 
 const findNow = (id) => [...app.data.shifts, ...app.data.requests].find((s) => s.id === id);
 
+const withoutPunch = (id) => (data) => ({ ...data, punches: data.punches.filter((p) => p.id !== id) });
+export const removePunchNow = (id) => saveOver(withoutPunch(id), 'removePunch', { id });
+
 export async function addShiftNow(shift) {
   const temp = { ...shift, id: `new-${Math.random()}`, memberId: shift.memberId || app.data.me.id, saving: true, change: null };
   app.unsaved.push(temp);
+  const showPunch = shift.punchId ? addPending(withoutPunch(shift.punchId)) : () => {};
   render();
-  const drop = () => { app.unsaved = app.unsaved.filter((s) => s !== temp); };
+  const drop = () => { app.unsaved = app.unsaved.filter((s) => s !== temp); showPunch(); };
   try {
     // 새 자료를 그리기 직전에 임시 근무를 뺀다
     await save('addShift', shift, drop);

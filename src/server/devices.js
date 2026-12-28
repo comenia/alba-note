@@ -4,12 +4,12 @@ import { cleanEmail, cleanName, cleanProfile, cleanText, need } from './validate
 
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HOUR = 3600000;
-const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, move: HOUR * 24, device: HOUR / 6 };
+const LIFETIME = { signup: 24 * 365 * HOUR, invite: 24 * 7 * HOUR, move: HOUR * 24, device: HOUR / 6, pos: HOUR / 6 };
 const MAX_DEVICES = 3; // 아이폰은 카카오톡·사파리·홈 화면 앱이 따로 등록되므로 한 사람이 3곳까지 연결한다
 
 export function codeText(ctx, kind) {
-  const letters = kind === 'device' ? '0123456789' : CODE_LETTERS;
-  return Array.from({ length: kind === 'device' ? 6 : 10 }, () => letters[ctx.randomInt(letters.length)]).join('');
+  const digits = { device: 6, pos: 8 }[kind], letters = digits ? '0123456789' : CODE_LETTERS;
+  return Array.from({ length: digits || 10 }, () => letters[ctx.randomInt(letters.length)]).join('');
 }
 
 // 같은 종류의 이전 코드는 지우고 새 코드를 만든다
@@ -46,6 +46,7 @@ export function memberByToken(ctx, token) {
 // 코드를 다른 칸에 넣었을 때의 안내
 const WRONG_PLACE = {
   signup: '사장님 가입 코드입니다. 처음 화면의 "사장님 가입"에 넣어 주세요.',
+  pos: '포스를 연결하는 번호입니다. 포스 화면에 넣어 주세요.',
   invite: '알바생 초대 코드입니다. 처음 화면의 "초대 코드로 시작하기"에 넣어 주세요.',
 };
 

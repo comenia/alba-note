@@ -16,7 +16,7 @@ function cleanWorkTerms(p) {
   return { deduction: p.deduction, weeklyMin: cleanInt(p.weeklyMin || 0, 0, 3120, '주 근무시간을 확인해 주세요.') };
 }
 function needFreeEmail(ctx, email, exceptId) {
-  need(!ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
+  need(!email || !ctx.store.all('members').some((m) => m.email === email && m.id !== exceptId && m.status !== 'left'), '이미 등록된 이메일입니다.');
 }
 const cleanHiredOn = (p) => (p.hiredOn === undefined ? {} : { hiredOn: p.hiredOn ? cleanDate(p.hiredOn) : '' });
 const cleanWage = (p) => ({ from: cleanDate(p.wageFrom), wage: cleanInt(p.wage, 1, 1000000, '시급을 확인해 주세요.') });
@@ -40,13 +40,22 @@ export function inviteMember(ctx, me, p) {
   return sendInvite(ctx, member);
 }
 
+// 폰 없이 포스만 쓰는 알바생. 이메일은 명세서를 받을 때만 있으면 된다.
+export function addPosWorker(ctx, me, p) {
+  const email = p.email ? cleanEmail(p.email) : '';
+  needFreeEmail(ctx, email);
+  ctx.store.insert('members', { id: ctx.newId(), role: 'worker', name: cleanName(p.name), email, status: 'pos', wages: [cleanWage(p)], ...cleanWorkTerms(p), ...cleanHiredOn(p), createdAt: new Date(ctx.now()).toISOString() });
+}
+
 export function reinviteMember(ctx, me, p) {
-  return sendInvite(ctx, findWorker(ctx, p.id));
+  const worker = findWorker(ctx, p.id);
+  need(worker.email, '이메일을 먼저 저장해 주세요.');
+  return sendInvite(ctx, worker);
 }
 
 export function saveMember(ctx, me, p) {
   const worker = findWorker(ctx, p.id);
-  const email = cleanEmail(p.email);
+  const email = !p.email && worker.status === 'pos' ? '' : cleanEmail(p.email);
   needFreeEmail(ctx, email, worker.id);
   const wage = cleanWage(p);
   const wages = [...worker.wages.filter((w) => w.from !== wage.from), wage];
@@ -56,6 +65,7 @@ export function saveMember(ctx, me, p) {
 // 기록은 남기고 접속만 막는다
 export function leaveMember(ctx, me, p) {
   const worker = findWorker(ctx, p.id);
+  need(!ctx.store.all('punches').some((x) => x.memberId === worker.id), '포스에 퇴근을 안 찍은 기록이 있습니다. 달력에서 먼저 정리해 주세요.');
   ctx.store.update('members', worker.id, { status: 'left' });
   for (const table of ['devices', 'codes']) for (const r of ctx.store.all(table)) if (r.memberId === worker.id) ctx.store.remove(table, r.id);
 }

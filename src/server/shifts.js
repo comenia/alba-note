@@ -5,6 +5,7 @@ import { cleanShift, need } from './validate.js';
 import { bringBack, findAnywhere, rowsBetween } from './archive.js';
 import { findWorker } from './members.js';
 import { recordEdit } from './edits.js';
+import { needNoOpenPunch, settlePunch } from './punches.js';
 
 function findShift(ctx, me, id) {
   const shift = findAnywhere(ctx, 'shifts', id).row;
@@ -14,14 +15,14 @@ function findShift(ctx, me, id) {
 
 const needNotFuture = (ctx, date) => need(date <= koreaDate(ctx.now()), '오늘까지의 근무만 입력할 수 있습니다.');
 
-function needNoOverlap(ctx, memberId, next, exceptId) {
+export function needNoOverlap(ctx, memberId, next, exceptId, message = '같은 시간에 이미 입력된 근무가 있습니다.') {
   const dayGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const clash = rowsBetween(ctx, 'shifts', addDays(next.date, -1), addDays(next.date, 1)).some((s) => {
     if (s.memberId !== memberId || s.id === exceptId) return false;
     const gap = dayGap(next.date, s.date);
     return Math.abs(gap) <= 1 && shiftsOverlap(next, s, gap);
   });
-  need(!clash, '같은 시간에 이미 입력된 근무가 있습니다.');
+  need(!clash, message);
 }
 
 export function addShift(ctx, me, p) {
@@ -31,11 +32,14 @@ export function addShift(ctx, me, p) {
   needNotFuture(ctx, shift.date);
   need(!worker.hiredOn || shift.date >= worker.hiredOn, '입사일보다 앞선 날짜입니다.');
   needNoOverlap(ctx, worker.id, shift);
-  ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, change: null });
+  needNoOpenPunch(ctx, worker.id, shift, p.punchId);
+  const source = settlePunch(ctx, worker.id, shift, p.punchId);
+  ctx.store.insert('shifts', { id: ctx.newId(), memberId: worker.id, ...shift, createdBy: me.role, source, change: null });
 }
 
 function applyEdit(ctx, by, shift, next) {
   needNoOverlap(ctx, shift.memberId, next, shift.id);
+  needNoOpenPunch(ctx, shift.memberId, next);
   bringBack(ctx, 'shifts', shift.id);
   recordEdit(ctx, by, shift, next);
   ctx.store.update('shifts', shift.id, { ...next, change: null });

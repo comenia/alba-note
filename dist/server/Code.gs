@@ -33,7 +33,7 @@ function decodeCell(type, text) {
 // 표마다 한 번만 읽는다. 칸은 첫 줄의 이름으로 찾아서, 나중에 칸이 늘어도 예전 자료를 그대로 쓴다.
 function sheetStore(quick) {
   let opened = null;
-  const book = () => (opened ||= SpreadsheetApp.getActiveSpreadsheet()); // 임시 저장소로 충분하면 시트를 열지 않는다
+  const book = () => (opened = opened || SpreadsheetApp.getActiveSpreadsheet()); // 임시 저장소로 충분하면 시트를 열지 않는다
   const cache = {}, changed = new Set();
   let sheetOnly = false, unsure = false;
   // 시트에 적다가 실패하면 복사본을 만들지 않는다

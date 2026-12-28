@@ -107,3 +107,6 @@ test('Code.gs: setup → 사장 가입 → 초대 → 근무 → 발송', () => 
   assert.equal(before.length, 600); assert.deepEqual(seeOld(), before);
   assert.equal(post('loadMonth', { month: '2026-12' }, token).shifts.length, 2);
 });
+test('Code.gs에는 구글 편집기가 저장하지 못하는 ||= &&= ??= 문법이 없다', () => {
+  assert.doesNotMatch(bundle('src/server/apps-script.js'), /(\|\||&&|\?\?)=/);
+});

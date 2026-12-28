@@ -1,5 +1,5 @@
 // 상태에 맞는 화면을 그린다
-import { app, isOnPos, isOwner } from './state.js';
+import { app, isOnPos, isOwner, isPosLimited } from './state.js';
 import { esc } from '../core/html.js';
 import { formatMonth } from '../core/time.js';
 import { $ } from './ui.js';
@@ -20,7 +20,7 @@ const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불�
 function screenHtml() {
   if (!app.session?.token) return welcomeView();
   if (!app.data) return waitingView('<h1>알바노트</h1>');
-  const tabs = !isOwner() ? WORKER_TABS : isOnPos() ? POS_TABS : OWNER_TABS;
+  const tabs = !isOwner() ? WORKER_TABS : isPosLimited() ? POS_TABS : OWNER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
   // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
   const locked = app.data.fromPhone && FORM_TABS.includes(app.tab), page = tabs[app.tab][1]();

@@ -12,10 +12,11 @@ import { loadMonth } from './load.js';
 import { removePunch } from './punches.js';
 import { clearPin } from './pin.js';
 import { connectPos, makePosCode, storeByPosToken } from './pos-devices.js';
+import { connectPosByEmail } from './pos-setup.js';
 import { canUse, lockOwner, setOwnerPin } from './owner-pos.js';
 import { loadPos, POS_ACTIONS } from './pos.js';
 
-const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos, connectPosByEmail };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
 const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, setOwnerPin, lockOwner, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
@@ -25,7 +26,7 @@ const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, n
 // 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
 function runPos(ctx, run, token, payload) {
   const storeId = storeByPosToken(ctx, token);
-  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 사장님 폰에서 새 번호를 받아 주세요.' };
+  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
   const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
   const data = run(own, payload) ?? null;
   return { ok: true, data, fresh: loadPos(own) };

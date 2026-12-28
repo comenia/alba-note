@@ -6,8 +6,10 @@ export const app = { send: null, session: null, saveSession: null, saveData: nul
 export function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-// 포스의 점주 전용 화면인지. 연락처와 계좌가 없고 근무와 정산만 있다.
+// 포스의 점주 전용 화면인지
 export const isOnPos = () => Boolean(app.data.me.viaPos);
+// 예전 서버는 포스에 근무와 정산만 보낸다
+export const isPosLimited = () => isOnPos() && !app.data.posFull;
 export const isOwner = () => app.data.me.role === 'owner';
 export const memberOf = (id) => app.data.members.find((m) => m.id === id);
 export const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;

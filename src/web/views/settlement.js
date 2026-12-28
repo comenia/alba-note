@@ -1,5 +1,5 @@
 // 정산 화면(사장)과 급여 화면(알바생), 명세서 상세
-import { app, isOnPos, isOwner, memberOf, memberColor, payRows, payOf, lastPayslip, todayText, isLoaded } from '../state.js';
+import { app, isPosLimited, isOwner, memberOf, memberColor, payRows, payOf, lastPayslip, todayText, isLoaded } from '../state.js';
 import { esc } from '../../core/html.js';
 import { formatWon, formatMinutes, formatMonth, formatDay, daysInMonth, paydayOf } from '../../core/time.js';
 import { minWageOf, ratesFor } from '../../core/pay-rates.js';
@@ -22,7 +22,7 @@ function periodText() {
 const loading = '<section class="page"><p>불러오는 중입니다.</p></section>';
 
 // 급여를 보낼 때 바로 쓰는 계좌
-const bankRow = (m) => (isOnPos() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
+const bankRow = (m) => (isPosLimited() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
 
 export function settlementView() {
   if (!isLoaded()) return loading;

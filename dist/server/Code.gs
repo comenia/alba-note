@@ -483,11 +483,13 @@ function cleanRates(input) {
 }
 
 function saveSettings(ctx, me, p) {
-  if (p.posOn === false) closeOwnerPos(ctx);
+  // 포스에서 포스 출퇴근을 끄면 다시 켤 화면이 없으므로 폰에서만 바꾼다
+  const posOn = me.viaPos ? undefined : p.posOn;
+  if (posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),
-    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
+    ...(posOn === undefined ? {} : { posOn: Boolean(posOn) }),
     payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
     rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
   });
@@ -619,47 +621,50 @@ function hidePin({ pinHash, pinTries, pinLockedUntil, ...member }) {
 }
 
 // ── src/server/owner-pos.js ──
-// 포스의 "점주 전용": 비밀번호를 넣으면 1시간짜리 열쇠를 주고, 근무와 정산만 할 수 있게 한다.
-// 포스는 알바생도 쓰는 기기라 연락처와 계좌는 보내지 않고, 알바생 정보와 설정은 폰에서만 바꾼다.
+// 포스의 "점주 전용": 비밀번호를 넣으면 1시간짜리 열쇠를 준다.
+// 포스는 알바생도 쓰는 기기라, 사장님 계정을 다른 폰으로 옮기거나 이메일을 바꾸는 일은 할 수 없다.
 
 
 
 const KIND = 'pos-owner', LIFE = 3600000;
-const ALLOWED = ['loadMonth', 'addShift', 'requestEdit', 'requestDelete', 'answerChange', 'cancelChange', 'removePunch', 'setHolidayWeek', 'addAdjustment', 'removeAdjustment', 'sendPayslips', 'lockOwner'];
-const ownerOf = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
+const PHONE_ONLY = ['makeMoveCode', 'saveProfile'];
 
+const storeOwner = (ctx) => ctx.store.all('members').find((m) => m.role === 'owner' && m.status === 'active');
 const isOwnerPos = (device) => device.kind === KIND;
 const isExpired = (ctx, device) => isOwnerPos(device) && Date.parse(device.createdAt) + LIFE < ctx.now();
-const canUse = (me, action) => !me.viaPos || ALLOWED.includes(action);
-const hasOwnerPin = (ctx) => Boolean(ownerOf(ctx)?.pinHash);
+const canUse = (me, action) => !me.viaPos || !PHONE_ONLY.includes(action);
+const hasOwnerPin = (ctx) => Boolean(storeOwner(ctx)?.pinHash);
 
-// 사장님 폰에서만 정한다
+// 폰에서는 바로 정하고, 포스에서는 지금 비밀번호를 먼저 확인한다
 function setOwnerPin(ctx, me, p) {
   need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
-  closeOwnerPos(ctx);
+  if (me.viaPos) verifyPin(ctx, me, p.old, '점주 전용에서 "비밀번호를 잊었어요"를 누르세요.');
+  closeOwnerPos(ctx, me.deviceId);
   savePin(ctx, me.id, p.pin);
 }
 
 function openOwner(ctx, p) {
-  const owner = ownerOf(ctx);
-  need(owner?.pinHash, '사장님 폰의 설정에서 점주 비밀번호를 먼저 정해 주세요.');
+  const owner = storeOwner(ctx);
+  need(owner?.pinHash, '점주 비밀번호를 먼저 정해 주세요.');
   need(isDigits(p.pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
-  verifyPin(ctx, owner, p.pin, '사장님 폰에서 비밀번호를 새로 정하세요.');
+  verifyPin(ctx, owner, p.pin, '"비밀번호를 잊었어요"를 누르세요.');
+  return startOwnerPos(ctx, owner);
+}
+
+function startOwnerPos(ctx, owner) {
   closeOwnerPos(ctx);
   const token = ctx.newId() + ctx.newId();
   ctx.store.insert('devices', { id: ctx.newId(), memberId: owner.id, kind: KIND, label: '포스 점주 화면', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
   return { token };
 }
 
-// 매장의 점주 화면을 모두 잠근다
-function closeOwnerPos(ctx) {
-  for (const d of ctx.store.all('devices')) if (isOwnerPos(d)) ctx.store.remove('devices', d.id);
+// 매장의 점주 화면을 모두 잠근다. exceptId는 지금 쓰고 있는 화면이다.
+function closeOwnerPos(ctx, exceptId) {
+  for (const d of ctx.store.all('devices')) if (isOwnerPos(d) && d.id !== exceptId) ctx.store.remove('devices', d.id);
 }
 function lockOwner(ctx, me) {
   if (me.viaPos) ctx.store.remove('devices', me.deviceId);
 }
-
-const hidePrivate = ({ phone, birth, bank, ...member }) => member;
 
 // ── src/server/devices.js ──
 // 폰 기억하기: 등록한 폰에 임의의 열쇠를 주고, 서버에는 열쇠의 해시만 남긴다
@@ -761,14 +766,14 @@ function inviteInfo(ctx, p) {
   const { member, used } = readInvite(ctx, p.code);
   if (used) return { used: true };
   const store = ctx.store.all('stores').find((x) => x.id === member.storeId);
-  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^(..?)[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
+  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^([^@]{1,2})[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
 }
 
 // 번호를 받을 수 있는 사람: 등록을 마친 사람과, 가입 확인 중인 사장님
 const canConnect = (m, email) => m.email === email && (m.status === 'active' || (m.role === 'owner' && m.status === 'invited'));
 
 // 한 이메일이 여러 매장에 있으면 매장마다 번호를 하나씩 보낸다
-function sendDeviceCodes(ctx, email) {
+function sendDeviceCodes(ctx, email, why = '') {
   const members = ctx.store.all('members').filter((m) => canConnect(m, email));
   if (!members.length) return;
   const all = ctx.store.all('codes');
@@ -777,7 +782,7 @@ function sendDeviceCodes(ctx, email) {
   need(recent.length < 3, '번호를 여러 번 보냈습니다. 10분 뒤 다시 시도해 주세요.');
   const stores = ctx.store.all('stores');
   const lines = members.map((m) => `<p>${esc(stores.find((s) => s.id === m.storeId).storeName)} <b style="font-size:24px">${issueCode(ctx, m, 'device')}</b></p>`).join('');
-  ctx.mail({ to: email, subject: '폰 연결 번호', html: `<p>폰에 입력할 번호입니다. 10분 안에 입력해 주세요.</p>${lines}<p>직접 요청하지 않았다면 이 번호를 아무에게도 알려 주지 마세요.</p>` });
+  ctx.mail({ to: email, subject: '알바노트 확인 번호', html: `${why ? `<p>${why}</p>` : ''}<p>폰이나 포스에 입력할 번호입니다. 10분 안에 입력해 주세요.</p>${lines}<p>직접 요청하지 않았다면 이 번호를 아무에게도 알려 주지 마세요.</p>` });
 }
 
 // 새 폰 연결 1단계: 등록된 이메일로 6자리 번호를 보낸다. 등록 여부는 알려 주지 않는다.
@@ -788,22 +793,29 @@ function requestDeviceCode(ctx, p) {
 // 새 폰 연결 2단계: 번호가 맞으면 폰을 등록한다. 번호 하나에 5번까지 틀릴 수 있다.
 function connectDevice(ctx, p) {
   const email = cleanEmail(p.email);
-  const members = ctx.store.all('members').filter((m) => canConnect(m, email));
+  const member = takeDeviceCode(ctx, ctx.store.all('members').filter((m) => canConnect(m, email)), p.code);
+  if (!member) return { failed: '번호가 맞지 않거나 시간이 지났습니다.' };
+  if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
+  return registerDevice(ctx, member, p.label, member.role === 'worker');
+}
+
+// 메일로 보낸 번호가 members 중 누구의 것인지 찾는다. 맞으면 그 사람의 번호를 모두 못 쓰게 하고, 틀리면 횟수를 센다.
+function takeDeviceCode(ctx, members, text) {
   const codes = ctx.store.all('codes').filter((c) => c.kind === 'device' && isLive(ctx, c) && c.tries < 5 && members.some((m) => m.id === c.memberId));
-  const match = codes.find((c) => c.codeHash === ctx.hash(String(p.code ?? '').trim()));
+  const match = codes.find((c) => c.codeHash === ctx.hash(String(text ?? '').trim()));
   if (!match) {
     for (const c of codes) ctx.store.update('codes', c.id, { tries: c.tries + 1 });
-    return { failed: '번호가 맞지 않거나 시간이 지났습니다.' };
+    return null;
   }
   const member = members.find((m) => m.id === match.memberId);
   for (const c of codes) if (c.memberId === member.id) ctx.store.update('codes', c.id, { tries: 5 });
-  if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
-  return registerDevice(ctx, member, p.label, member.role === 'worker');
+  return member;
 }
 
 function disconnectDevice(ctx, me, p) {
   const device = ctx.store.all('devices').find((d) => d.id === p.id);
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
+  need(!me.viaPos || device.memberId !== me.id, '사장님 폰은 포스에서 끊을 수 없습니다.');
   ctx.store.remove('devices', device.id);
   if (device.kind === 'pos') closeOwnerPos(ctx);
 }
@@ -1298,12 +1310,11 @@ function loadMonth(ctx, me, p) {
   const from = monthRange(months[0]).from, to = monthRange(months[3]).to;
   const isOwner = me.role === 'owner';
   const mine = (r) => isOwner || r.memberId === me.id;
-  const show = (m) => (me.viaPos ? hidePrivate(hidePin(m)) : hidePin(m));
   const shifts = rowsBetween(ctx, 'shifts', from, to).filter(mine);
   return {
-    me: show(me), month, months, settings: readSettings(ctx),
-    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(show),
-    devices: ctx.store.all('devices').filter((d) => mine(d) && !me.viaPos && !isOwnerPos(d)).map(({ tokenHash, ...d }) => d),
+    me: hidePin(me), posFull: true, month, months, settings: readSettings(ctx),
+    members: ctx.store.all('members').filter((m) => m.role === 'worker' && (isOwner || m.id === me.id)).map(hidePin),
+    devices: ctx.store.all('devices').filter((d) => mine(d) && !isOwnerPos(d)).map(({ tokenHash, ...d }) => d),
     shifts: shifts.filter((s) => s.date >= from && s.date <= to),
     edits: rowsBetween(ctx, 'edits', from, to).filter((e) => mine(e) && e.date >= from && e.date <= to),
     requests: shifts.filter((s) => s.change),
@@ -1315,7 +1326,7 @@ function loadMonth(ctx, me, p) {
 }
 
 // ── src/server/pos-devices.js ──
-// 포스 연결: 사장님 폰에 뜬 번호를 포스에 한 번 넣는다. 알바생 계정과는 이어지지 않는다.
+// 포스 연결: 사장님 화면에 뜬 번호를 포스에 한 번 넣는다. 알바생 계정과는 이어지지 않는다.
 
 
 
@@ -1331,6 +1342,10 @@ function connectPos(ctx, p) {
   const { id, storeId } = findCode(ctx, p.code, ['pos']);
   need(isOn(ctx, storeId), OFF);
   ctx.store.remove('codes', id);
+  return addPosDevice(ctx, storeId);
+}
+
+function addPosDevice(ctx, storeId) {
   const token = ctx.newId() + ctx.newId();
   ctx.store.insert('devices', { id: ctx.newId(), storeId, memberId: '', kind: 'pos', label: '포스', tokenHash: ctx.hash(token), createdAt: new Date(ctx.now()).toISOString() });
   return { token };
@@ -1345,8 +1360,49 @@ function storeByPosToken(ctx, token) {
   return device.storeId;
 }
 
+// ── src/server/pos-setup.js ──
+// 폰 없이 포스만으로 시작하기: 사장님 이메일로 받은 번호로 포스를 연결하고 점주 비밀번호를 정한다
+
+
+
+
+
+
+const WRONG = '번호가 맞지 않거나 시간이 지났습니다. 메일을 다시 확인해 주세요.';
+const needOwnerPin = (pin) => need(isDigits(pin, 6), '점주 비밀번호는 숫자 6자리입니다.');
+
+// 가입 확인 번호나 연결 번호가 맞으면 이 포스를 매장에 연결하고 포스 출퇴근을 켠다
+function connectPosByEmail(ctx, p) {
+  const email = cleanEmail(p.email);
+  needOwnerPin(p.pin);
+  const owners = ctx.store.all('members').filter((m) => m.role === 'owner' && m.email === email && m.status !== 'left');
+  const owner = takeDeviceCode(ctx, owners, p.code);
+  need(owner, WRONG);
+  ctx.store.update('members', owner.id, { status: 'active' });
+  ctx.store.update('stores', owner.storeId, { posOn: true });
+  savePin(ctx, owner.id, p.pin);
+  return addPosDevice(ctx, owner.storeId);
+}
+
+// 비밀번호가 없거나 잊었을 때: 이 매장 사장님 이메일로만 번호를 보낸다
+function askOwnerCode(ctx) {
+  const { email } = storeOwner(ctx);
+  sendDeviceCodes(ctx, email, '포스에서 점주 비밀번호를 새로 정하려고 합니다. 번호를 넣으면 정할 수 있습니다.');
+  return { sentTo: email.replace(/^([^@]{1,2})[^@]*/, '$1***') };
+}
+
+// 번호가 맞으면 비밀번호를 정하고 점주 화면을 바로 연다
+function resetOwnerPin(ctx, p) {
+  needOwnerPin(p.pin);
+  const owner = takeDeviceCode(ctx, [storeOwner(ctx)], p.code);
+  need(owner, WRONG);
+  savePin(ctx, owner.id, p.pin);
+  return startOwnerPos(ctx, owner);
+}
+
 // ── src/server/pos.js ──
 // 포스 출퇴근: 누른 시각을 서버 시계로 기록한다. 포스에는 이름과 오늘 출퇴근만 보낸다.
+
 
 
 
@@ -1371,7 +1427,7 @@ function loadPos(ctx) {
       done: done.filter((s) => s.memberId === m.id).map(({ start, end }) => ({ start, end })).sort((a, b) => (a.start < b.start ? -1 : 1)),
     };
   });
-  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), workers };
+  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), canReset: true, workers };
 }
 
 function clockIn(ctx, p) {
@@ -1396,7 +1452,7 @@ function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner };
+const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner, askOwnerCode, resetOwnerPin };
 
 // ── src/server/api.js ──
 // 요청을 알맞은 기능으로 보낸다. 누가 쓸 수 있는지도 여기서 정한다.
@@ -1416,7 +1472,8 @@ const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwn
 
 
 
-const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos };
+
+const PUBLIC_ACTIONS = { signUpStore, joinWithInvite, inviteInfo, requestDeviceCode, connectDevice, redeemMoveCode, connectPos, connectPosByEmail };
 // requestEdit·requestDelete는 승인을 받던 때의 이름이다. 새로 열지 않은 폰도 그대로 쓰도록 이름을 두었다.
 const MEMBER_ACTIONS = { loadMonth, addShift, requestEdit: editShift, requestDelete: deleteShift, answerChange, cancelChange, removePunch, saveProfile, disconnectDevice, makeMoveCode };
 const OWNER_ACTIONS = { inviteMember, addPosWorker, reinviteMember, saveMember, leaveMember, clearPin, setOwnerPin, lockOwner, makePosCode, setHolidayWeek, addAdjustment, removeAdjustment, sendPayslips, saveSettings };
@@ -1426,7 +1483,7 @@ const pick = (actions, name) => (Object.prototype.hasOwnProperty.call(actions, n
 // 포스에서 온 요청. 언제나 새 출퇴근 현황을 함께 보낸다.
 function runPos(ctx, run, token, payload) {
   const storeId = storeByPosToken(ctx, token);
-  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 사장님 폰에서 새 번호를 받아 주세요.' };
+  if (!storeId) return { ok: false, signedOut: true, error: '포스 연결이 끊겼습니다. 다시 연결해 주세요.' };
   const own = { ...ctx, storeId, store: scopeStore(ctx.store, storeId) };
   const data = run(own, payload) ?? null;
   return { ok: true, data, fresh: loadPos(own) };

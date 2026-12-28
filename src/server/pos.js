@@ -5,6 +5,7 @@ import { need } from './validate.js';
 import { changePin, checkPin } from './pin.js';
 import { needNoOverlap } from './shifts.js';
 import { hasOwnerPin, openOwner } from './owner-pos.js';
+import { askOwnerCode, resetOwnerPin } from './pos-setup.js';
 import { openPunch } from './punches.js';
 import { readSettings } from './settings.js';
 import { rowsBetween } from './archive.js';
@@ -23,7 +24,7 @@ export function loadPos(ctx) {
       done: done.filter((s) => s.memberId === m.id).map(({ start, end }) => ({ start, end })).sort((a, b) => (a.start < b.start ? -1 : 1)),
     };
   });
-  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), workers };
+  return { storeName: readSettings(ctx).storeName, today, ownerReady: hasOwnerPin(ctx), canReset: true, workers };
 }
 
 export function clockIn(ctx, p) {
@@ -48,4 +49,4 @@ export function clockOut(ctx, p) {
   return { did: 'out', name: worker.name, time: end };
 }
 
-export const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner };
+export const POS_ACTIONS = { loadPos: () => null, clockIn, clockOut, changePin, openOwner, askOwnerCode, resetOwnerPin };

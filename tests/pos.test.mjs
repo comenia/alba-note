@@ -135,26 +135,72 @@ test('포스만 쓰는 알바생은 스스로 폰을 연결할 수 없고, 사�
   w.ok('clockIn', w.first, w.pos); // 폰을 연결해도 포스는 그대로 쓴다
   assert.equal(w.see(token).punches.length, 1);
 });
-test('점주 전용: 비밀번호로 열고, 근무와 정산만 되며 연락처와 계좌는 가지 않는다', () => {
+const numberIn = (mail) => mail.html.match(/>(\d{6})</)[1];
+test('점주 전용: 비밀번호로 열어 근무·정산·알바생·설정을 하고, 계정을 옮기는 일은 못 한다', () => {
   const w = world(), open = (pin) => ['openOwner', { pin }, w.pos];
   assert.equal(w.ok('loadPos', {}, w.pos).fresh.ownerReady, false);
   w.fails(/먼저 정해/, ...open('123456'));
   w.fails(/숫자 6자리/, 'setOwnerPin', { pin: '1234' }, w.boss);
   w.ok('setOwnerPin', { pin: '123456' }, w.boss);
-  w.store.update('members', w.minji, { bank: '비밀은행', phone: '010-9999', birth: '2001-02-03', email: 'm@m.com' });
   w.fails(/4번 더/, ...open('000000'));
   const { token } = w.ok(...open('123456')).data;
   w.ok('addShift', { memberId: w.minji, date: '2026-12-27', start: '09:00', end: '12:00' }, token);
-  const seen = w.see(token);
-  assert.doesNotMatch(JSON.stringify(seen), /비밀은행|010-9999|2001-02-03|pinHash/);
-  assert.equal(seen.me.viaPos, true); assert.equal(seen.shifts[0].source, 'pos-owner'); assert.equal(seen.members[0].wages[0].wage, 10320);
-  for (const action of ['saveSettings', 'saveMember', 'inviteMember', 'leaveMember', 'makePosCode', 'setOwnerPin', 'clearPin', 'makeMoveCode', 'saveProfile', 'disconnectDevice']) w.fails(/사용할 수 없는/, action, {}, token);
+  assert.equal(w.see(token).me.viaPos, true); assert.equal(w.see(token).shifts[0].source, 'pos-owner');
+  assert.doesNotMatch(JSON.stringify(w.see(token)), /pinHash|tokenHash/);
+  w.ok('addPosWorker', { ...terms, name: '새사람' }, token);
+  w.ok('saveMember', { ...terms, id: w.minji, name: '민지', email: 'm@m.com', birth: '2001-02-03', bank: '은행 1' }, token);
+  assert.equal(w.see(token).members[0].bank, '은행 1');
+  w.ok('clearPin', { id: w.minji }, token);
+  w.ok('saveSettings', { storeName: '새이름', payday: 5, posOn: false }, token);
+  assert.deepEqual([w.see(token).settings.storeName, w.see(token).settings.posOn], ['새이름', true]); // 포스에서 포스를 끄지 못한다
+  for (const action of ['makeMoveCode', 'saveProfile']) w.fails(/사용할 수 없는/, action, { email: 'x@x.com', name: '남' }, token);
+  w.fails(/사장님 폰은/, 'disconnectDevice', { id: w.see().devices.find((d) => d.memberId === 'boss-a').id }, token);
   assert.equal(w.ok('sendPayslips', { month: '2026-12', memberIds: [w.minji] }, token).data.results[0].ok, true);
-  assert.match(w.mails.at(-1).html, /2001-02-03/); // 메일에는 그대로 들어간다
   assert.ok(w.see().devices.every((d) => d.kind !== 'pos-owner'));
+  w.fails(/번 더 틀리면/, 'setOwnerPin', { pin: '222222', old: '999999' }, token);
+  w.ok('setOwnerPin', { pin: '222222', old: '123456' }, token);
+  w.see(token); // 바꾼 화면은 그대로 열려 있다
   w.ok('lockOwner', {}, token);
   assert.equal(w.raw('loadMonth', { month: '2026-12' }, token).signedOut, true);
-  w.ok('loadMonth', { month: '2026-12' }, w.boss);
+  w.ok(...open('222222')); w.see();
+});
+test('사장님 폰 없이 포스에서 가입하고, 비밀번호를 정하고, 알바생을 등록한다', () => {
+  const w = world(), code = issueCode(w.ctx, { id: 'operator', storeId: '' }, 'signup'), email = 'new@b.com';
+  w.ok('signUpStore', { code, storeName: '새매장', name: '새사장', email });
+  const mailed = numberIn(w.mails.at(-1)), wrong = mailed === '111111' ? '222222' : '111111';
+  w.fails(/숫자 6자리/, 'connectPosByEmail', { email, code: mailed, pin: '12' });
+  w.fails(/맞지 않/, 'connectPosByEmail', { email, code: wrong, pin: '654321' });
+  w.fails(/맞지 않/, 'connectPosByEmail', { email: 'a@b.com', code: mailed, pin: '654321' });
+  const pos = w.ok('connectPosByEmail', { email, code: mailed, pin: '654321' }).data.token;
+  w.fails(/맞지 않/, 'connectPosByEmail', { email, code: mailed, pin: '654321' }); // 번호는 한 번만
+  assert.deepEqual([w.ok('loadPos', {}, pos).fresh.storeName, w.ok('loadPos', {}, pos).fresh.ownerReady], ['새매장', true]);
+  const { token } = w.ok('openOwner', { pin: '654321' }, pos).data;
+  w.ok('addPosWorker', { ...terms, name: '하늘' }, token);
+  assert.deepEqual(w.ok('loadPos', {}, pos).fresh.workers.map((x) => x.name), ['하늘']);
+});
+test('이미 가입한 매장은 이메일로 포스를 다시 연결한다. 알바생 이메일로는 안 된다', () => {
+  const w = world();
+  w.ok('requestDeviceCode', { email: 'b@b.com' });
+  const pos = w.ok('connectPosByEmail', { email: 'b@b.com', code: numberIn(w.mails.at(-1)), pin: '654321' }).data.token;
+  assert.equal(w.ok('loadPos', {}, pos).fresh.storeName, '매장b');
+  w.store.update('members', w.minji, { email: 'm@m.com', status: 'active' });
+  w.ok('requestDeviceCode', { email: 'm@m.com' });
+  w.fails(/맞지 않/, 'connectPosByEmail', { email: 'm@m.com', code: numberIn(w.mails.at(-1)), pin: '654321' });
+});
+test('점주 비밀번호를 잊으면 사장님 이메일로 간 번호로만 새로 정한다', () => {
+  const w = world();
+  assert.deepEqual(w.ok('askOwnerCode', {}, w.pos).data, { sentTo: 'a***@b.com' });
+  assert.equal(w.mails.at(-1).to, 'a@b.com'); assert.match(w.mails.at(-1).html, /점주 비밀번호/);
+  const mailed = numberIn(w.mails.at(-1)), wrong = mailed === '111111' ? '222222' : '111111';
+  for (let i = 0; i < 5; i++) w.fails(/맞지 않/, 'resetOwnerPin', { code: wrong, pin: '654321' }, w.pos);
+  w.fails(/맞지 않/, 'resetOwnerPin', { code: mailed, pin: '654321' }, w.pos); // 5번 틀리면 맞는 번호도 못 쓴다
+  assert.equal(w.ok('loadPos', {}, w.pos).fresh.ownerReady, false);
+  w.ok('askOwnerCode', {}, w.pos);
+  const { token } = w.ok('resetOwnerPin', { code: numberIn(w.mails.at(-1)), pin: '654321' }, w.pos).data;
+  assert.equal(w.see(token).me.viaPos, true);
+  w.ok('openOwner', { pin: '654321' }, w.pos);
+  w.ok('askOwnerCode', {}, w.pos); w.fails(/10분 뒤/, 'askOwnerCode', {}, w.pos);
+  w.see(); // 사장님 폰은 그대로 연결되어 있다
 });
 test('점주 전용 열쇠는 1시간 뒤, 포스를 끊거나 끌 때, 비밀번호를 바꿀 때 끝나고 사장님 폰은 끊기지 않는다', () => {
   const w = world();

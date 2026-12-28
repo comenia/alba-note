@@ -97,14 +97,14 @@ export function inviteInfo(ctx, p) {
   const { member, used } = readInvite(ctx, p.code);
   if (used) return { used: true };
   const store = ctx.store.all('stores').find((x) => x.id === member.storeId);
-  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^(..?)[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
+  return { storeName: store.storeName, name: member.name, email: member.email.replace(/^([^@]{1,2})[^@]*/, '$1***'), hasProfile: Boolean(member.phone || member.birth || member.bank) };
 }
 
 // 번호를 받을 수 있는 사람: 등록을 마친 사람과, 가입 확인 중인 사장님
 const canConnect = (m, email) => m.email === email && (m.status === 'active' || (m.role === 'owner' && m.status === 'invited'));
 
 // 한 이메일이 여러 매장에 있으면 매장마다 번호를 하나씩 보낸다
-export function sendDeviceCodes(ctx, email) {
+export function sendDeviceCodes(ctx, email, why = '') {
   const members = ctx.store.all('members').filter((m) => canConnect(m, email));
   if (!members.length) return;
   const all = ctx.store.all('codes');
@@ -113,7 +113,7 @@ export function sendDeviceCodes(ctx, email) {
   need(recent.length < 3, '번호를 여러 번 보냈습니다. 10분 뒤 다시 시도해 주세요.');
   const stores = ctx.store.all('stores');
   const lines = members.map((m) => `<p>${esc(stores.find((s) => s.id === m.storeId).storeName)} <b style="font-size:24px">${issueCode(ctx, m, 'device')}</b></p>`).join('');
-  ctx.mail({ to: email, subject: '폰 연결 번호', html: `<p>폰에 입력할 번호입니다. 10분 안에 입력해 주세요.</p>${lines}<p>직접 요청하지 않았다면 이 번호를 아무에게도 알려 주지 마세요.</p>` });
+  ctx.mail({ to: email, subject: '알바노트 확인 번호', html: `${why ? `<p>${why}</p>` : ''}<p>폰이나 포스에 입력할 번호입니다. 10분 안에 입력해 주세요.</p>${lines}<p>직접 요청하지 않았다면 이 번호를 아무에게도 알려 주지 마세요.</p>` });
 }
 
 // 새 폰 연결 1단계: 등록된 이메일로 6자리 번호를 보낸다. 등록 여부는 알려 주지 않는다.
@@ -124,22 +124,29 @@ export function requestDeviceCode(ctx, p) {
 // 새 폰 연결 2단계: 번호가 맞으면 폰을 등록한다. 번호 하나에 5번까지 틀릴 수 있다.
 export function connectDevice(ctx, p) {
   const email = cleanEmail(p.email);
-  const members = ctx.store.all('members').filter((m) => canConnect(m, email));
+  const member = takeDeviceCode(ctx, ctx.store.all('members').filter((m) => canConnect(m, email)), p.code);
+  if (!member) return { failed: '번호가 맞지 않거나 시간이 지났습니다.' };
+  if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
+  return registerDevice(ctx, member, p.label, member.role === 'worker');
+}
+
+// 메일로 보낸 번호가 members 중 누구의 것인지 찾는다. 맞으면 그 사람의 번호를 모두 못 쓰게 하고, 틀리면 횟수를 센다.
+export function takeDeviceCode(ctx, members, text) {
   const codes = ctx.store.all('codes').filter((c) => c.kind === 'device' && isLive(ctx, c) && c.tries < 5 && members.some((m) => m.id === c.memberId));
-  const match = codes.find((c) => c.codeHash === ctx.hash(String(p.code ?? '').trim()));
+  const match = codes.find((c) => c.codeHash === ctx.hash(String(text ?? '').trim()));
   if (!match) {
     for (const c of codes) ctx.store.update('codes', c.id, { tries: c.tries + 1 });
-    return { failed: '번호가 맞지 않거나 시간이 지났습니다.' };
+    return null;
   }
   const member = members.find((m) => m.id === match.memberId);
   for (const c of codes) if (c.memberId === member.id) ctx.store.update('codes', c.id, { tries: 5 });
-  if (member.status === 'invited') ctx.store.update('members', member.id, { status: 'active' });
-  return registerDevice(ctx, member, p.label, member.role === 'worker');
+  return member;
 }
 
 export function disconnectDevice(ctx, me, p) {
   const device = ctx.store.all('devices').find((d) => d.id === p.id);
   need(device && (me.role === 'owner' || device.memberId === me.id), '연결된 폰을 찾을 수 없습니다.');
+  need(!me.viaPos || device.memberId !== me.id, '사장님 폰은 포스에서 끊을 수 없습니다.');
   ctx.store.remove('devices', device.id);
   if (device.kind === 'pos') closeOwnerPos(ctx);
 }

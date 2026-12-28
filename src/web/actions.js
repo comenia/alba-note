@@ -68,6 +68,9 @@ export const ACTIONS = {
     closeSheet();
     await run(() => removePunchNow(d.id), '지웠습니다.');
   },
+  disconnectPos: async (d) => {
+    if (await askConfirm('이 포스의 연결을 끊을까요? 다시 쓰려면 새로 연결해야 합니다.', '연결 끊기')) await run(() => save('disconnectDevice', { id: d.id }), '연결을 끊었습니다.');
+  },
   makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
   openPosWorker: openPosWorkerForm,
   lockOwner: () => app.lock(),

@@ -21,11 +21,13 @@ function cleanRates(input) {
 }
 
 export function saveSettings(ctx, me, p) {
-  if (p.posOn === false) closeOwnerPos(ctx);
+  // 포스에서 포스 출퇴근을 끄면 다시 켤 화면이 없으므로 폰에서만 바꾼다
+  const posOn = me.viaPos ? undefined : p.posOn;
+  if (posOn === false) closeOwnerPos(ctx);
   ctx.store.update('stores', ctx.storeId, {
     storeName: cleanName(p.storeName),
     fiveOrMore: Boolean(p.fiveOrMore),
-    ...(p.posOn === undefined ? {} : { posOn: Boolean(p.posOn) }),
+    ...(posOn === undefined ? {} : { posOn: Boolean(posOn) }),
     payday: cleanInt(p.payday, 1, 31, '급여일을 골라 주세요.'),
     rates: { ...readSettings(ctx).rates, ...(p.rates ? cleanRates(p.rates) : {}) },
   });

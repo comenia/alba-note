@@ -431,8 +431,10 @@ const app = { send: null, session: null, saveSession: null, saveData: null, save
 function todayText(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-// 포스의 점주 전용 화면인지. 연락처와 계좌가 없고 근무와 정산만 있다.
+// 포스의 점주 전용 화면인지
 const isOnPos = () => Boolean(app.data.me.viaPos);
+// 예전 서버는 포스에 근무와 정산만 보낸다
+const isPosLimited = () => isOnPos() && !app.data.posFull;
 const isOwner = () => app.data.me.role === 'owner';
 const memberOf = (id) => app.data.members.find((m) => m.id === id);
 const memberColor = (id) => app.data.members.findIndex((m) => m.id === id) % 8;
@@ -965,7 +967,7 @@ function periodText() {
 const loading = '<section class="page"><p>불러오는 중입니다.</p></section>';
 
 // 급여를 보낼 때 바로 쓰는 계좌
-const bankRow = (m) => (isOnPos() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
+const bankRow = (m) => (isPosLimited() ? '' : `<div class="bank"><span>${m.bank ? esc(m.bank) : '등록된 계좌가 없습니다'}</span>${m.bank ? `<button data-do="copy" data-text="${esc(m.bank)}" aria-label="${esc(m.name)} 계좌 복사">계좌 복사</button>` : ''}</div>`);
 
 function settlementView() {
   if (!isLoaded()) return loading;
@@ -1060,12 +1062,13 @@ async function install() {
 const personRow = (m) => `<li><button class="shift" data-do="openMember" data-id="${m.id}"><i class="dot c${memberColor(m.id)}"></i>
     <span><strong>${esc(m.name)}</strong><small>${hiredOnOf(m)} 입사</small><small>${esc(m.email)}</small></span><span class="end"><b>${formatWon(wagePeriod(m.wages, todayText(), app.data.settings.rates).wage)}</b><em>${m.status === 'invited' ? '초대 보냄' : m.status === 'pos' ? '포스만 사용' : DEDUCTION_TYPES[m.deduction]}</em></span></button></li>`;
 
+const posButtons = '<button class="primary big" data-do="openPosWorker">알바생 등록</button><button class="big" data-do="openInvite">폰도 쓰는 알바생 초대</button>';
 // 고른 달까지 입사한 사람만 보여 주고, 그 뒤 입사자는 따로 모은다
 function peopleView() {
   const all = activeWorkers(), now = all.filter(isHired), later = all.filter((m) => !isHired(m));
   return `<section class="page"><h2>알바생</h2><ul class="list">${now.map(personRow).join('') || '<li class="empty">이 달에 일하는 알바생이 없습니다.</li>'}</ul>
     ${later.length ? `<h2 class="after">${formatMonth(app.month)} 이후 입사</h2><ul class="list">${later.map(personRow).join('')}</ul>` : ''}
-    <button class="primary big" data-do="openInvite">알바생 초대</button>${usesPos() ? '<button class="big" data-do="openPosWorker">폰 없이 포스만 쓰는 알바생 등록</button>' : ''}</section>`;
+    ${isOnPos() ? posButtons : `<button class="primary big" data-do="openInvite">알바생 초대</button>${usesPos() ? '<button class="big" data-do="openPosWorker">폰 없이 포스만 쓰는 알바생 등록</button>' : ''}`}</section>`;
 }
 
 function termsFields(m) {
@@ -1083,11 +1086,11 @@ const personFields = (m) => `${field('name', '이름', `required maxlength="30" 
   ${field('phone', '전화번호', `type="tel" maxlength="20" ${val(m.phone)}`)}${field('birth', '생년월일', `type="date" ${val(m.birth)}`)}${field('bank', '급여 계좌', `maxlength="60" ${val(m.bank)}`)}`;
 
 function openInviteForm() {
-  openSheet('알바생 초대', `<form data-form="invite">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일', 'type="email" required', '초대 링크와 급여명세서를 받을 주소입니다. 전화번호, 생년월일, 계좌는 알바생이 직접 적습니다.')}
+  openSheet('알바생 초대', `<form data-form="invite" autocomplete="off">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일', 'type="email" required', '초대 링크와 급여명세서를 받을 주소입니다. 전화번호, 생년월일, 계좌는 알바생이 직접 적습니다.')}
     ${termsFields(null)}<button class="primary big">초대 보내기</button></form>`);
 }
 function openPosWorkerForm() {
-  openSheet('포스만 쓰는 알바생', `<form data-form="addPosWorker">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일 (선택)', 'type="email"', '적어 두면 급여명세서를 메일로 보낼 수 있습니다.')}
+  openSheet('포스만 쓰는 알바생', `<form data-form="addPosWorker" autocomplete="off">${field('name', '이름', 'required maxlength="30"')}${field('email', '이메일 (선택)', 'type="email"', '적어 두면 급여명세서를 메일로 보낼 수 있습니다.')}
     ${termsFields(null)}<button class="primary big">등록하기</button></form>`);
 }
 function openInviteResult(invite) {
@@ -1096,7 +1099,7 @@ function openInviteResult(invite) {
 }
 function openMemberForm(id) {
   const m = memberOf(id), device = app.data.devices.find((d) => d.memberId === id);
-  openSheet(m.name, `<form data-form="member" data-id="${id}">${personFields(m)}${termsFields(m)}<button class="primary big">저장</button></form>
+  openSheet(m.name, `<form data-form="member" autocomplete="off" data-id="${id}">${personFields(m)}${termsFields(m)}<button class="primary big">저장</button></form>
     <h3>연결된 폰</h3><p>${device ? `${esc(device.label || '이름 없는 폰')}, ${device.createdAt.slice(0, 10)} 등록` : '아직 연결된 폰이 없습니다.'}</p>
     <button class="big" data-do="reinvite" data-id="${id}">${device ? '새 폰 연결 링크 보내기' : m.status === 'pos' ? '폰도 쓰게 초대하기' : '초대 다시 보내기'}</button>
     ${usesPos() && m.hasPin ? `<button class="big" data-do="clearPin" data-id="${id}">포스 PIN 지우기</button>` : ''}
@@ -1120,19 +1123,22 @@ function myInfoView() {
 const isReady = () => Boolean(app.data.punches);
 const posAddress = () => (app.demo ? 'comenia.github.io/alba-note/pos' : new URL('pos', plainUrl(location.href)).href.replace('https://', ''));
 
-const posCheckbox = () => (isReady() ? `<label class="check"><input type="checkbox" id="posOn" name="posOn" ${app.data.settings.posOn ? 'checked' : ''}>포스 출퇴근 사용 (폰 입력도 그대로 됩니다)</label>` : '');
+const posCheckbox = () => (isReady() && !isOnPos() ? `<label class="check"><input type="checkbox" id="posOn" name="posOn" ${app.data.settings.posOn ? 'checked' : ''}>포스 출퇴근 사용 (폰 입력도 그대로 됩니다)</label>` : '');
 
 function posBlock() {
   if (!isReady() || !app.data.settings.posOn) return '';
   const list = app.data.devices.filter((d) => d.kind === 'pos');
-  return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnect" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
+  return `<h2>포스</h2><ul class="weeks">${list.map((d) => `<li><span>${esc(d.label)}<small>${d.createdAt.slice(0, 10)} 연결</small></span><button data-do="disconnectPos" data-id="${d.id}">연결 끊기</button></li>`).join('') || '<li class="empty">연결된 포스가 없습니다.</li>'}</ul>
     <button class="big" data-do="makePosCode">포스 연결하기</button>
     <button class="big" data-do="openOwnerPin">${app.data.me.hasPin ? '점주 비밀번호 바꾸기' : '점주 비밀번호 정하기'}</button><p class="note">포스의 "점주 전용" 버튼을 열 때 씁니다.${app.data.me.hasPin ? '' : ' 아직 정하지 않아 열 수 없습니다.'}</p>`;
 }
 
+// 포스에서는 이메일을 바꾸지 못하고 확인 번호가 가는 주소만 보여 준다
+const posOwnerInfo = () => `<h2 class="after">사장님 이메일</h2><p>${esc(app.data.me.email)}</p><p class="note">비밀번호를 잊었을 때 확인 번호가 가고, 명세서 답장도 이 주소로 옵니다. 주소를 바꾸려면 폰에서 알바노트 앱을 열고 "폰을 바꿨어요"로 연결한 뒤 설정에서 바꿔 주세요.</p>`;
+
 function openOwnerPinForm() {
   const digits = 'type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" title="숫자 6자리" required';
-  openSheet('점주 비밀번호', `<form data-form="ownerPin">${field('pin', '숫자 6자리', digits, '알바생에게 알려 주지 마세요. 5번 틀리면 10분 동안 막힙니다.')}${field('again', '한 번 더', digits)}<button class="primary big">저장</button></form>`);
+  openSheet('점주 비밀번호', `<form data-form="ownerPin">${isOnPos() ? field('old', '지금 비밀번호', digits) : ''}${field('pin', isOnPos() ? '새 비밀번호 (숫자 6자리)' : '숫자 6자리', digits, '알바생에게 알려 주지 마세요. 5번 틀리면 10분 동안 막힙니다.')}${field('again', '한 번 더', digits)}<button class="primary big">저장</button></form>`);
 }
 
 function openPosCode({ code }) {
@@ -1161,9 +1167,13 @@ function settingsView() {
     <h3>${year}년 최저임금과 공제 요율</h3>
     <div class="pair">${num('minWage', '최저임금 (원)', 1)}${num('pension', '국민연금 (%)', 0.001)}</div><div class="pair">${num('health', '건강보험 (%)', 0.001)}${num('care', '장기요양 (건보료의 %)', 0.001)}</div>${num('employment', '고용보험 (%)', 0.001)}
     <p class="note">달력에서 고른 연도의 값입니다. ${minWageOf(year, settings.rates) ? '최저임금보다 낮은 시급은 1월 1일 근무분부터 자동으로 올라갑니다.' : `${year}년 금액이 아직 확인되지 않아 가장 가까운 해의 값을 보여 줍니다. 시급은 자동으로 올리지 않았습니다.`}</p><button class="primary big">저장</button></form>
-    ${posBlock()}<h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
+    ${posBlock()}${isOnPos() ? posOwnerInfo() : phoneOwnerInfo(me, devices)}</section>`;
+}
+
+function phoneOwnerInfo(me, devices) {
+  return `<h2>내 정보</h2><form data-form="ownerProfile">${field('name', '이름', `required ${val(me.name)}`)}${field('email', '이메일', `type="email" required ${val(me.email)}`, '명세서를 받은 알바생이 답장하면 이 주소로 옵니다.')}<button class="big">내 정보 저장</button></form>
     <h2>내 기기</h2><ul class="weeks">${devices.filter((d) => d.memberId === me.id).map((d) => `<li><span>${esc(d.label || '기기')}<small>${d.createdAt.slice(0, 10)} 등록</small></span>${d.id === me.deviceId ? '<em>지금 이 기기</em>' : `<button data-do="disconnect" data-id="${d.id}">연결 끊기</button>`}</li>`).join('')}</ul>
-    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}</section>`;
+    <button class="big" data-do="copyAppLink">앱 주소 복사</button>${installButton()}${versionNote()}`;
 }
 
 // ── src/web/render.js ──
@@ -1189,7 +1199,7 @@ const waitingView = (text) => `<div class="welcome">${text}<p class="lead">불�
 function screenHtml() {
   if (!app.session?.token) return welcomeView();
   if (!app.data) return waitingView('<h1>알바노트</h1>');
-  const tabs = !isOwner() ? WORKER_TABS : isOnPos() ? POS_TABS : OWNER_TABS;
+  const tabs = !isOwner() ? WORKER_TABS : isPosLimited() ? POS_TABS : OWNER_TABS;
   if (!tabs[app.tab]) app.tab = 'calendar';
   // 폰에 남겨 둔 옛 내용을 고쳐 저장하지 않게, 새 자료가 올 때까지 적는 칸을 잠근다
   const locked = app.data.fromPhone && FORM_TABS.includes(app.tab), page = tabs[app.tab][1]();
@@ -1503,7 +1513,7 @@ function updateRecentTimes() {
 // punch: 포스에서 출근만 찍은 기록을 채울 때
 function openShiftForm(shift, draft, punch) {
   const workers = activeWorkers().filter(isHired);
-  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', `<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p>${isOnPos() ? '' : '<button class="primary big" data-do="openInvite">알바생 초대</button>'}`);
+  if (isOwner() && !shift && !punch && !workers.length) return openSheet('근무 입력', `<p>이 달에 일하는 알바생이 없습니다. 먼저 초대하거나 입사일을 확인해 주세요.</p>${isPosLimited() ? '' : isOnPos() ? '<button class="primary big" data-do="openPosWorker">알바생 등록</button>' : '<button class="primary big" data-do="openInvite">알바생 초대</button>'}`);
   const memberId = shift?.memberId || punch?.memberId || draft?.memberId || (isOwner() ? workers[0].id : app.data.me.id);
   const who = !isOwner() ? '' : shift || punch ? `<p class="lead">${memberOf(memberId).name.replace(/[<&]/g, '')}</p>` : select('memberId', '알바생', workers.map((m) => [m.id, m.name]), memberId);
   const s = draft || shift || (punch && { date: punch.date, start: punch.start, end: '', memo: '' }) || { date: app.day || (app.month < todayText().slice(0, 7) ? `${app.month}-01` : todayText()), start: '', end: '', memo: '' };
@@ -1589,6 +1599,9 @@ const ACTIONS = {
     if (!(await askConfirm('이 출근 기록을 지울까요? 상대에게 삭제됨으로 표시됩니다.', '지우기'))) return;
     closeSheet();
     await run(() => removePunchNow(d.id), '지웠습니다.');
+  },
+  disconnectPos: async (d) => {
+    if (await askConfirm('이 포스의 연결을 끊을까요? 다시 쓰려면 새로 연결해야 합니다.', '연결 끊기')) await run(() => save('disconnectDevice', { id: d.id }), '연결을 끊었습니다.');
   },
   makePosCode: async () => { const reply = await run(() => save('makePosCode', {})); if (reply) openPosCode(reply); },
   openPosWorker: openPosWorkerForm,
@@ -1694,12 +1707,12 @@ const FORMS = {
   addPosWorker: async (v) => { if (await run(() => save('addPosWorker', { name: v.name, email: v.email, ...termsOf(v) }), '등록했습니다. 포스에 이름이 나옵니다.')) closeSheet(); },
   ownerPin: async (v) => {
     if (v.pin !== v.again) return toast('두 번 적은 비밀번호가 다릅니다.', true);
-    if (await run(() => save('setOwnerPin', { pin: v.pin }), '점주 비밀번호를 정했습니다.')) closeSheet();
+    if (await run(() => save('setOwnerPin', { pin: v.pin, old: v.old }), '점주 비밀번호를 정했습니다.')) closeSheet();
   },
   member: async (v, form) => { if (await run(() => save('saveMember', { ...v, ...termsOf(v), id: form.dataset.id }), '저장했습니다.')) closeSheet(); },
   profile: (v) => run(() => save('saveProfile', v), '저장했습니다.'),
   ownerProfile: (v) => run(() => save('saveProfile', { ...app.data.me, ...v }), '저장했습니다.'),
-  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', posOn: v.posOn === 'on',
+  settings: (v, form) => run(() => save('saveSettings', { storeName: v.storeName, payday: Number(v.payday), fiveOrMore: v.fiveOrMore === 'on', ...(form.elements.posOn ? { posOn: v.posOn === 'on' } : {}),
     rates: { year: Number(form.dataset.year), minWage: v.minWage, pension: v.pension, health: v.health, care: v.care, employment: v.employment } }), '저장했습니다.'),
 };
 
@@ -1809,7 +1822,7 @@ function startLiveUpdate() {
 }
 
 // ── src/web/start-owner.js ──
-// 포스의 "점주 전용" 화면 시작: 근무와 정산을 보여 주고, 2분 동안 만지지 않으면 잠근다. 자료는 포스에 남기지 않는다.
+// 포스의 "점주 전용" 화면 시작: 사장님 화면을 보여 주고, 2분 동안 만지지 않으면 잠근다. 자료는 포스에 남기지 않는다.
 
 
 

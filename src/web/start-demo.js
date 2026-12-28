@@ -30,12 +30,12 @@ function startDemo() {
   let current = 'boss';
 
   function drawBar() {
-    $('#demo').innerHTML = `<p>예시 자료로 만든 체험판입니다. 메일은 실제로 가지 않고, 새로 열면 처음으로 돌아갑니다.${current === 'pos' ? ` 점주 비밀번호는 ${OWNER_PIN}입니다.` : ''}</p><div class="phones">${Object.entries(phones).map(([key, p]) => `<button data-phone="${key}" aria-pressed="${key === current}">${p.label}</button>`).join('')}</div><button data-mails>보낸 메일 ${mails.length}</button>`;
+    $('#demo').innerHTML = `<p>예시 자료로 만든 체험판입니다. 메일은 실제로 가지 않고, 새로 열면 처음으로 돌아갑니다.${current === 'pos' ? ` 점주 비밀번호는 ${OWNER_PIN}이고, 잊었을 때의 확인 번호는 보낸 메일에 있습니다.` : ''}</p><div class="phones">${Object.entries(phones).map(([key, p]) => `<button data-phone="${key}" aria-pressed="${key === current}">${p.label}</button>`).join('')}</div><button data-mails>보낸 메일 ${mails.length}</button>`;
   }
   // 포스는 폰 화면 대신 매장 화면을 보여 준다
   let pos = null;
   function showPos() {
-    pos ||= createPos({ root: $('#pos'), send: app.send, token: posToken, openOwner: showOwner });
+    pos ||= createPos({ root: $('#pos'), send: app.send, token: posToken, openOwner: showOwner, signupCode: app.demoSignupCode });
     pos.load();
     drawBar();
   }

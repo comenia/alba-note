@@ -1,4 +1,4 @@
-// 포스의 "점주 전용" 화면 시작: 근무와 정산을 보여 주고, 2분 동안 만지지 않으면 잠근다. 자료는 포스에 남기지 않는다.
+// 포스의 "점주 전용" 화면 시작: 사장님 화면을 보여 주고, 2분 동안 만지지 않으면 잠근다. 자료는 포스에 남기지 않는다.
 import { app, todayText } from './state.js';
 import { sendToServer } from './send.js';
 import { listen } from './events.js';
